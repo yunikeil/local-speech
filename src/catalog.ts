@@ -99,3 +99,14 @@ export const catalog: Record<string, [file: string, label: string]> = {
 export const languages: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(Object.entries(catalog).map(([code, [, label]]) => [code, label]))
 );
+
+const aliases: Record<string, string> = {
+  zh: 'zh-Hans', uz: 'uz-Latn', no: 'no-Bokmål', nb: 'no-Bokmål',
+  nn: 'no-Nynorsk', kmr: 'ku-Kurmanji', ckb: 'ku-Sorani', 'sr-Latn': 'sr_latn',
+};
+
+export function resolveLanguage(code: string): string | undefined {
+  if (Object.hasOwn(catalog, code)) return code;
+  if (Object.hasOwn(aliases, code)) return aliases[code];
+  return undefined;
+}
