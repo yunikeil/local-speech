@@ -29,6 +29,8 @@ test('reject invalid options before downloading anything', () => {
   }
   for (const threads of [0,1.5,17]) assert.throws(() => new Speech({threads}), {code:'OPTIONS'});
   assert.throws(() => new Speech({modelBaseUrl:'file:///models/'}), {code:'OPTIONS'});
+  assert.throws(() => new Speech({secondPass:'false'}), {code:'OPTIONS'});
+  assert.throws(() => new Speech({paragraphs:1}), {code:'OPTIONS'});
 });
 
 test('missing browser capabilities, unsubscribe, and disposal', async () => {

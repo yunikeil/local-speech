@@ -5,11 +5,12 @@ import { catalog, resolveLanguage } from './catalog.js';
 import { chooseLanguage, nextCheck, type Prediction } from './language.js';
 import type { Engine, EngineOptions, Publish } from './engine.js';
 import { Models, inflate } from './models.js';
+import { ReplayBuffer } from './replay.js';
 import { SpeechError, type Segment, type Word } from './types.js';
 
 type NativeEvent =
   | { type: 'partial'; open: Word[]; tail: Word[] }
-  | { type: 'commit'; words: Word[] }
+  | { type: 'commit' | 'replace'; words: Word[] }
   | { type: 'eou'; at: number; p: number };
 
 const RATE = 16_000;
@@ -25,6 +26,8 @@ export class TinyASR implements Engine {
   private memory!: WebAssembly.Memory;
   private threads = 1;
   private vad!: Uint8Array;
+  private para?: Uint8Array;
+  private replay?: ReplayBuffer;
   private lid = 0;
   private codes: (string | undefined)[] = [];
   private model = 0;
@@ -90,16 +93,21 @@ export class TinyASR implements Engine {
   async prepare() {
     const threaded = this.options.threads > 1 && globalThis.crossOriginIsolated;
     const language = this.options.language;
-    const [runtime, vad, model] = await Promise.all([
+    const [runtime, vad, model, para] = await Promise.all([
       Promise.all([unpack(single), threaded ? unpack(multi) : undefined])
         .then(([wasm, mt]) => initialize(wasm, mt, this.options.threads)),
       this.models.read('silero_vad.onnx.gz'),
       this.models.read(language === 'auto' ? 'tinylid.bin.gz' : catalog[language][0]),
+      this.options.paragraphs ? this.models.read('tinypar.tpar.gz').catch(() => {
+        this.publish('warning', {feature:'paragraphs', message:'TinyPar unavailable. Using plain text.'});
+        return undefined;
+      }) : undefined,
     ]);
     this.memory = runtime.memory;
     this.x = runtime.functions;
     this.threads = runtime.threads;
     this.vad = new Uint8Array(vad);
+    this.para = para && new Uint8Array(para);
     if (language === 'auto') {
       const lid = new Uint8Array(model);
       this.lid = this.bytes(lid, this.x.tinylid_load);
@@ -125,6 +133,9 @@ export class TinyASR implements Engine {
       this.model = this.bytes(data, (p, n) => this.bytes(this.vad, (v, size) =>
         this.checked((err, len) => this.x.tinyasr_load(p, n, v, size, err, len))));
       this.configure(this.model, this.x.tinyasr_set_parallel_for);
+      // TinyASR requires the formatter to be linked before opening any session or file.
+      if (this.para && !this.bytes(this.para, (p, n) => this.x.tinyasr_set_para(this.model, p, n, 0, 0)))
+        this.publish('warning', {feature:'paragraphs', message:'Could not initialize TinyPar. Using plain text.'});
       this.pack = file;
     }
     this.language = language;
@@ -152,16 +163,28 @@ export class TinyASR implements Engine {
     }));
   }
 
-  private segment(words: Word[]): Segment {
-    const text = words.map((w, i) => (i && !w.join ? ' ' : '') + w.text).join('');
+  private segment(raw: Word[]): Segment {
+    // TinyPar emits zero-duration newline tokens. Keep timing on spoken words only.
+    const words: Word[] = [];
+    let text = '', separator = '';
+    for (const word of raw) {
+      if (word.text === '\n' || word.text === '\n\n') {
+        separator = word.text;
+        continue;
+      }
+      if (words.length) text += separator || (word.join ? '' : ' ');
+      text += word.text;
+      words.push(separator ? {...word, breakBefore:separator === '\n\n' ? 'paragraph' : 'line'} : word);
+      separator = '';
+    }
     return {text, words, language: this.language, languageConfidence: this.confidence};
   }
 
-  private open(live: boolean) {
-    if (!this.lid) this.publish('language', {language: this.language});
+  private open(live: boolean, notify = true) {
+    if (notify && !this.lid) this.publish('language', {language: this.language});
     return this.bytes(encoder.encode(this.language + '\0'), lang => this.checked((err, n) =>
       live ? this.x.tinyasr_session_new(this.model, lang, this.x.tinyasr_clock(), 1, 0, err, n)
-           : this.x.tinyasr_file_new(this.model, lang, 0, err, n)));
+           : this.x.tinyasr_file_new(this.model, lang, 4, err, n)));
   }
 
   private end(at: number) {
@@ -180,6 +203,10 @@ export class TinyASR implements Engine {
         word.start += this.offset;
         word.end += this.offset;
       }
+      if (event.type === 'replace') {
+        this.words = words;
+        continue;
+      }
       // An eou can immediately precede the final commit for the same turn.
       if (live && event.type === 'partial' && words.length && !this.speaking) {
         this.speaking = true;
@@ -194,7 +221,8 @@ export class TinyASR implements Engine {
     }
   }
 
-  start() {
+  start(replayId?: string) {
+    this.replay = replayId ? new ReplayBuffer(replayId) : undefined;
     this.words = [];
     this.pending = [];
     this.checkAt = 3 * RATE;
@@ -240,6 +268,14 @@ export class TinyASR implements Engine {
   }
 
   async push(pcm: Float32Array) {
+    // Capture before language detection removes silence or replays its prefix.
+    if (this.replay) {
+      try { await this.replay.append(pcm); }
+      catch {
+        await this.releaseReplay();
+        this.publish('warning', {feature:'secondPass', message:'Temporary storage unavailable. Keeping live text.'});
+      }
+    }
     while (!this.session && pcm.length) {
       const count = Math.min(this.checkAt - this.filled, pcm.length);
       this.prefix.set(pcm.subarray(0, count), this.filled);
@@ -250,7 +286,28 @@ export class TinyASR implements Engine {
     if (pcm.length) this.feed(pcm);
   }
 
+  private async releaseReplay() {
+    const replay = this.replay;
+    this.replay = undefined;
+    try { await replay?.clear(); }
+    catch { this.publish('warning', {feature:'cleanup', message:'Could not remove temporary audio storage.'}); }
+  }
+
   async finish() {
+    try {
+      const live = await this.finishLive();
+      if (!this.replay || this.language === 'auto') return live;
+      this.publish('refining', live);
+      try {
+        const refined = await this.decode(this.replay.chunks(), false);
+        if (refined.words.length || !live.words.length) return refined;
+      } catch { /* A failed optional pass must not discard the live transcript. */ }
+      this.publish('warning', {feature:'secondPass', message:'Could not refine the recording. Keeping live text.'});
+      return live;
+    } finally { await this.releaseReplay(); }
+  }
+
+  private async finishLive() {
     if (!this.session && this.filled) await this.identify(true);
     if (this.session) {
       try { this.events(JSON.parse(this.string(this.x.tinyasr_session_finish(this.session)))); }
@@ -274,14 +331,27 @@ export class TinyASR implements Engine {
       const {language, confidence} = chooseLanguage(predictions, navigator.language);
       await this.load(language, confidence);
     }
-    const f = this.open(false);
+    function* chunks() {
+      for (let i = 0; i < audio.length; i += 80000) yield audio.subarray(i, i + 80000);
+    }
+    return this.decode(chunks(), true);
+  }
+
+  private async decode(chunks: Iterable<Float32Array> | AsyncIterable<Float32Array>, emitResults: boolean) {
+    // The full recording includes the original silence, so timestamps start at zero again.
+    this.offset = 0;
+    this.words = [];
+    const f = this.open(false, emitResults);
     const drain = () => {
-      for (let p; (p = this.x.tinyasr_file_next(f));)
-        this.events([{type: 'commit', words: JSON.parse(this.string(p))}], false);
+      for (let p; (p = this.x.tinyasr_file_next(f));) {
+        const words: Word[] = JSON.parse(this.string(p));
+        if (emitResults) this.events([{type:'commit', words}], false);
+        else for (const word of words) this.words.push(word);
+      }
     };
     try {
-      for (let i = 0; i < audio.length; i += 80000) {
-        this.pcm(audio.subarray(i, i + 80000), (p, n) => this.x.tinyasr_file_push(f, p, n));
+      for await (const chunk of chunks) {
+        this.pcm(chunk, (p, n) => this.x.tinyasr_file_push(f, p, n));
         drain();
       }
       this.x.tinyasr_file_finish(f);

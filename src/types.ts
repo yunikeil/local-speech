@@ -7,6 +7,10 @@ export interface SpeechOptions {
   threads?: number | 'auto';
   /** Disable persistent model caching, e.g. for a cold-start benchmark. */
   cache?: boolean;
+  /** Retain live audio locally for a full-context pass at stop(). Default false. */
+  secondPass?: boolean;
+  /** Use TinyPar to format long transcripts. Default true. */
+  paragraphs?: boolean;
 }
 
 export interface Word {
@@ -15,6 +19,8 @@ export interface Word {
   start: number;
   end: number;
   join?: boolean;
+  /** Formatting before this spoken word, without artificial zero-duration words. */
+  breakBefore?: 'line' | 'paragraph';
 }
 
 export interface Segment {
@@ -51,6 +57,10 @@ export class SpeechError extends Error {
 export interface SpeechEvents {
   partial: Segment;
   result: Segment;
+  /** Complete streaming text, just before a second pass starts. */
+  refining: Segment;
+  /** Optional processing failed. The unmodified recognition result remains available. */
+  warning: { feature: 'secondPass' | 'paragraphs' | 'cleanup'; message: string };
   language: { language: string; confidence?: number };
   /** The current guess needs more audio. No language pack has been selected yet. */
   detecting: { language: string; confidence: number; nextCheckSeconds: number };

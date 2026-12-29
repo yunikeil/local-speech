@@ -2,6 +2,7 @@ import workerSource from './worker.ts?inline';
 import { capture, decodeAudio } from './audio.js';
 import { resolveLanguage } from './catalog.js';
 import { modelDirectory } from './models.js';
+import { removeReplay } from './replay.js';
 import { Events } from './events.js';
 import { toSRT, toVTT } from './subtitles.js';
 import { SpeechError } from './types.js';
@@ -24,6 +25,8 @@ export class Speech extends Events {
   private status: SpeechState = 'idle';
   private count = 0;
   private options: EngineOptions;
+  private readonly secondPass: boolean;
+  private replayId?: string;
   private worker?: Worker;
   private url?: string;
   private init?: Promise<void>;
@@ -44,7 +47,12 @@ export class Speech extends Events {
     if (!Number.isInteger(threads) || threads < 1 || threads > 16)
       throw new SpeechError('OPTIONS', 'threads must be auto or an integer from 1 to 16');
     const modelBaseUrl = modelDirectory(options.modelBaseUrl);
-    this.options = {language, threads, modelBaseUrl, cache: options.cache ?? true};
+    if (options.secondPass !== undefined && typeof options.secondPass !== 'boolean')
+      throw new SpeechError('OPTIONS', 'secondPass must be a boolean');
+    if (options.paragraphs !== undefined && typeof options.paragraphs !== 'boolean')
+      throw new SpeechError('OPTIONS', 'paragraphs must be a boolean');
+    this.secondPass = options.secondPass ?? false;
+    this.options = {language, threads, modelBaseUrl, cache: options.cache ?? true, paragraphs: options.paragraphs ?? true};
   }
 
   get state(): SpeechState { return this.status; }
@@ -70,6 +78,10 @@ export class Speech extends Events {
 
   private reset(error: SpeechError) {
     this.worker?.terminate();
+    if (this.replayId) {
+      void removeReplay(this.replayId).catch(() => {});
+      this.replayId = undefined;
+    }
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = this.worker = this.init = this.input = this.closing = undefined;
     this.count = 0;
@@ -129,7 +141,8 @@ export class Speech extends Events {
     } else await this.init;
   }
 
-  async start(stream?: MediaStream): Promise<void> {
+  async start(stream?: MediaStream, {secondPass = this.secondPass}: Pick<SpeechOptions, 'secondPass'> = {}): Promise<void> {
+    if (typeof secondPass !== 'boolean') throw new SpeechError('OPTIONS', 'secondPass must be a boolean');
     const session = this.begin('starting');
     this.last = undefined;
     const queue: Float32Array[] = [];
@@ -152,7 +165,8 @@ export class Speech extends Events {
       const [device] = await Promise.all([input, this.prepare()]);
       session.signal.throwIfAborted();
       this.input = device;
-      await this.rpc({op:'start'});
+      this.replayId = secondPass ? crypto.randomUUID() : undefined;
+      await this.rpc({op:'start', replayId:this.replayId});
       session.signal.throwIfAborted();
       started = true;
       for (const pcm of queue) send(pcm);
@@ -178,6 +192,7 @@ export class Speech extends Events {
         session.signal.throwIfAborted();
         const result = await this.rpc<Segment>({op:'finish'});
         session.signal.throwIfAborted();
+        this.replayId = undefined;
         this.input = this.active = undefined;
         this.status = 'ready';
         return this.last = transcript(result);

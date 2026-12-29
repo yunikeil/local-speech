@@ -11,7 +11,7 @@ async function execute(request: Request) {
     case 'prepare':
       engine = new TinyASR(request.options, (event, data) => postMessage({event, data}));
       return engine.prepare();
-    case 'start': return engine.start();
+    case 'start': return engine.start(request.replayId);
     case 'push': return engine.push(request.pcm);
     case 'finish': return engine.finish();
     case 'file': return engine.file(request.pcm);

@@ -81,7 +81,7 @@ function cuesFor(words: readonly Word[]): Cue[] {
 
     const candidate = word.join ? text + wordText : attach(text, wordText);
     const lines = linesFor(candidate);
-    if (cue && (start - cue.end >= PAUSE_MS
+    if (cue && (word.breakBefore || start - cue.end >= PAUSE_MS
       || Math.max(cue.end, end) - cue.start > MAX_CUE_MS
       || lines.length > MAX_LINES
       || (sentenceEnd.test(text) && !continuation.test(wordText)))) {

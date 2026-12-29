@@ -22,11 +22,16 @@ test('locale breaks close ties only and preserves the actual score', () => {
   assert.equal(chooseLanguage([weak, {...ru, confidence:0.17}], 'ru'), weak);
 });
 
-test('a revised live guess loads only the final pack and replays every sample once', async () => {
+async function loadEngine() {
   const {outputFiles} = await build({
     entryPoints:['src/tinyasr.ts'], format:'esm', bundle:true, write:false, loader:{'.wasm':'empty'}
   });
   const {TinyASR} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+  return TinyASR;
+}
+
+test('a revised live guess loads only the final pack and replays every sample once', async () => {
+  const TinyASR = await loadEngine();
   const events = [], loads = [], chunks = [];
   const engine = new TinyASR({language:'auto'}, (name, data) => events.push([name, data]));
   // Substitute deterministic predictions and a PCM sink for the native models.
@@ -45,4 +50,37 @@ test('a revised live guess loads only the final pack and replays every sample on
   await engine.push(audio.subarray(3 * 16000));
   assert.deepEqual(loads, [['ru', 0.91]]);
   assert.deepEqual(Float32Array.from(chunks.flatMap(chunk => [...chunk])), audio);
+});
+
+test('final TinyPar replacement keeps real timestamps and never appends the transcript twice', async () => {
+  const TinyASR = await loadEngine();
+  const events = [];
+  const engine = new TinyASR({language:'ru'}, name => events.push(name));
+  engine.language = 'ru';
+  engine.offset = 2;
+  const one = {text:'Привет!',start:0,end:1};
+  const two = {text:'Слушаю.',start:2,end:3};
+  engine.events([
+    {type:'commit', words:[{...one},{...two}]},
+    {type:'replace', words:[one,{text:'\n\n',start:2,end:2,join:true},{...two,join:true}]}
+  ]);
+  const final = await engine.finish();
+  assert.deepEqual(events, ['result']);
+  assert.equal(final.text, 'Привет!\n\nСлушаю.');
+  assert.equal(final.words.length, 2);
+  assert.equal(final.words[1].breakBefore, 'paragraph');
+  assert.equal(final.words[1].start, 4);
+});
+
+test('a failed second pass preserves live text and releases the temporary recording', async () => {
+  const TinyASR = await loadEngine();
+  const events = [];
+  const engine = new TinyASR({language:'en'}, name => events.push(name));
+  engine.language = 'en';
+  engine.words = [{text:'Hello.',start:0,end:0.6}];
+  engine.replay = {chunks:async function*(){},clear:async () => events.push('clear')};
+  engine.decode = async () => { throw new Error('Failed to read local audio'); };
+  const final = await engine.finish();
+  assert.equal(final.text, 'Hello.');
+  assert.deepEqual(events, ['refining','warning','clear']);
 });

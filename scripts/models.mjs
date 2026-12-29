@@ -21,7 +21,7 @@ export async function download(file) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  const files = new Set(['silero_vad.onnx.gz', 'tinylid.bin.gz']);
+  const files = new Set(['silero_vad.onnx.gz', 'tinylid.bin.gz', 'tinypar.tpar.gz']);
   for (const code of args.includes('--all') ? Object.keys(catalog) : args.length ? args : ['en']) {
     const key = resolveLanguage(code);
     if (!key) throw new Error('Unknown language ' + code);

@@ -6,6 +6,12 @@ function word(text, start, end) {
   return { text, start, end };
 }
 
+test('TinyPar boundaries start a fresh cue with the actual word time', () => {
+  const words = [word('One', 0, 0.6), {...word('Two', 0.7, 1), join:true, breakBefore:'paragraph'}];
+  assert.match(toSRT(words), /One\n\n2\n00:00:00,700 --> 00:00:01,000\nTwo/);
+  assert.equal(toVTT(words).match(/-->/g)?.length, 2);
+});
+
 test('formats and numbers cues at sentence and pause boundaries', () => {
   const words = [
     word('Hello', 0.125, 0.415),

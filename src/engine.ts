@@ -3,7 +3,7 @@ import type { Segment, SpeechEvents } from './types.js';
 // Engines only receive mono 16 kHz PCM. Audio capture and UI-facing lifecycle stay outside.
 export interface Engine {
   prepare(): Promise<number>;
-  start(): void;
+  start(replayId?: string): void;
   push(pcm: Float32Array): Promise<void>;
   finish(): Promise<Segment>;
   file(pcm: Float32Array): Promise<Segment>;
@@ -14,11 +14,13 @@ export interface EngineOptions {
   modelBaseUrl: string;
   threads: number;
   cache: boolean;
+  paragraphs: boolean;
 }
 
 export type Publish = <K extends Exclude<keyof SpeechEvents,'error'|'level'>>(event: K, data: SpeechEvents[K]) => void;
 
 export type Request =
   | { op:'prepare'; options:EngineOptions }
-  | { op:'start' | 'finish' }
+  | { op:'start'; replayId?: string }
+  | { op:'finish' }
   | { op:'push' | 'file'; pcm:Float32Array };
