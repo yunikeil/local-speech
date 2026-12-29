@@ -29,6 +29,8 @@ Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once
 
 The main demo starts preparing Silero VAD and TinyLID in the background when the page opens. It never requests microphone access on page load. In automatic mode the speech pack downloads only after detection. With a fixed language it loads when you start recording or transcribing. Importing the SDK alone stays lazy.
 
+Search by name, local spelling or language code in the language picker. For example, `Russian`, `русский` and `ru` all select the same language. The **Downloaded models** list updates automatically and shows each file’s compressed size and the total for this browser. Shared packs appear as one row.
+
 The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus the detector and VAD. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
 
 ## Install a local build
@@ -120,11 +122,13 @@ try {
 
 [TinyASR](https://github.com/dkaraush/tinyasr) provides streaming and full-context file recognition, punctuation, timed words, Silero VAD and end-of-turn detection. The upstream project lists 75 languages and script variants. The menu exposes additional regional and writing options. English, Russian and Ukrainian share one 31.9 MiB download. The VAD adds 1.85 MiB and automatic language identification adds 3.70 MiB.
 
-With `auto`, `prepare()` loads the detector and VAD. For live audio, TinyLID checks a three-second window. If the leading score is below 85%, the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the recognizer processes the buffered audio once. Files use the available audio directly.
+With `auto`, `prepare()` loads the detector and VAD. For live audio, TinyLID checks a three-second window. If the leading score is below 75%, the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the recognizer processes the buffered audio once. Files use the available audio directly.
 
 When the top two scores differ by at most five percentage points and the second scores at least 20%, the browser language can break the tie. The selected language keeps its original score. The `confidence` event field and `transcript.languageConfidence` range from 0 to 1 and describe language identification only. They are undefined for a fixed language or when no speech was detected.
 
 Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
+
+Use `await listCachedModels(modelBaseUrl)` from `local-speech` to inspect the current revision in Cache Storage. Pass the same model directory as the recognizer or omit it for the default. Each entry contains `{ file, size, languages }`, with compressed bytes and the language codes that use that file. Detector files have no language codes. Listing reads cache keys without downloading or decompressing models. If the browser blocks storage, the promise rejects.
 
 Importing the library makes no requests. The default configuration retrieves model files from GitHub over HTTPS. The host can see the requested pack and ordinary network metadata. Audio and transcripts never go to that host. For deployments without third-party requests, copy the downloaded `models/` directory to your own origin and set `modelBaseUrl`. Serve the original `.gz` bytes as `application/octet-stream` without `Content-Encoding: gzip`. File integrity is checked against the pinned Git blob IDs. A browser can evict cached files. An offline page reload also requires your application to cache its own HTML and scripts.
 

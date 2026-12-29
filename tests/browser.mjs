@@ -39,6 +39,10 @@ try {
       assert.deepEqual(models(), detectors);
       assert.equal(await page.locator('#download').isVisible(), false);
       assert.equal(await page.locator('#record').isEnabled(), true);
+
+      await page.getByText('No models saved in this browser.').waitFor();
+      assert(await page.locator('#storage').isVisible());
+
       await page.evaluate(() => {
         window.phases = [];
         const label = document.querySelector('#placeholder-text');
@@ -49,21 +53,35 @@ try {
       await page.getByText('Preparing language detection…', {exact:true}).waitFor();
       preload.resolve();
       await page.locator('#download').waitFor();
+
+      await page.locator('#model-list li').nth(1).waitFor();
+      assert.equal(await page.locator('#model-list li').count(), 2);
+      assert.match(await page.locator('#model-list').innerText(), /Silero VAD[\s\S]*TinyLID/);
       assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
       assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       pack.resolve();
+      await page.locator('#model-list li').nth(2).waitFor();
+      assert.equal(await page.locator('#model-list li').count(), 3);
+      assert.match(await page.locator('#model-list').innerText(), /English, Russian, Ukrainian[\s\S]*31\.9 MiB/);
+      assert.match(await page.locator('#model-total').innerText(), /37\.4 MiB/);
+
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
       assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       await context.unroute('**/models/**');
+      const inventory = await page.evaluate(async () => {
+        const {listCachedModels} = await import('/dist/index.js');
+        return [await listCachedModels('/models'), await listCachedModels('/elsewhere/')];
+      });
+      assert.deepEqual(inventory[0].find(m => m.file === 'en-ru-uk.tzf.gz'),
+        {file:'en-ru-uk.tzf.gz',size:33400935,languages:['en','ru','uk']});
+      assert.deepEqual(inventory[1], []);
       console.log('Background preload, detection and deferred pack OK');
       if (isolated) {
         await page.click('#record');
         await page.getByText('Detecting language…', {exact:true}).waitFor();
-        await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('Possible match · '));
-        assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
         await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('English ·'));
         await page.click('#record');
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
@@ -170,8 +188,9 @@ try {
         assert.equal(live.preserved,'live');
         assert.equal(live.busy,'BUSY');
         assert.equal(live.language,'en');
-        assert.deepEqual(live.guesses.map(g => g.nextCheckSeconds), [5, 10]);
-        assert(live.guesses.every(g => g.confidence < 0.85));
+        assert.deepEqual(live.guesses.map(g => g.nextCheckSeconds), [5, 10].slice(0, live.guesses.length));
+        assert(live.guesses.every(g => g.confidence < 0.75));
+        if (live.guesses.length < 2) assert(live.score >= 0.75);
         assert.deepEqual(live.selected, [{language:'en', confidence:live.score}]);
         assert.equal(live.text.match(/welcome/ig)?.length, 1);
         assert(live.same && Object.values(live.log).every(n => n > 0));
@@ -215,10 +234,36 @@ try {
       await page.click('#benchmark');
       await page.waitForFunction(() => !document.querySelector('#benchmark').disabled);
       console.log('Demo',await page.locator('#benchmark-result').innerText());
-      for (const width of [390, 1280]) {
+      for (const width of [320, 390, 1280]) {
         await page.setViewportSize({width,height:820});
+        await page.click('#language');
+        await page.locator('#choice-auto').waitFor();
+        await page.fill('#search','русский');
+        assert.equal(await page.locator('#choices [role=option]').count(), 1);
+        assert.equal(await page.locator('#search').getAttribute('aria-activedescendant'), 'choice-ru');
+        await page.fill('#search','no language matches');
+        assert(await page.locator('#no-match').isVisible());
+        await page.fill('#search','ru');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.locator('#language-label').innerText(), 'Russian');
+        await page.click('#language');
+        await page.locator('#choice-auto').waitFor();
+        await page.fill('#search','English');
+        await page.click('#choice-en');
+        assert.equal(await page.locator('#language-label').innerText(), 'English');
+        await page.click('#language');
+        await page.locator('#choice-auto').waitFor();
+        await page.fill('#search','авто');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect language');
+
+        await page.locator('#model-list li').nth(2).waitFor();
+        assert(await page.evaluate(() => document.getElementById('storage').scrollWidth <= document.getElementById('storage').clientWidth));
+
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
+      assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+      console.log('Language search and cached model list OK');
       if (!isolated) {
         await page.goto(server.url + '/examples/dictation.html');
         await page.click('#toggle');

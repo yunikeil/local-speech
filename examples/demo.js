@@ -3,12 +3,11 @@ const modelBaseUrl = ["127.0.0.1", "localhost"].includes(location.hostname)
   ? new URL("../models/", import.meta.url).href
   : undefined;
 const sampleUrl = new URL("./sample.wav", import.meta.url);
-// RMS envelope of the bundled English sample, in thousandths. No request on page load.
-const preview = Float32Array.from([0,0,112,173,154,37,102,204,113,71,119,106,149,158,32,128,133,38,40,4,115,122,60,8,77,103,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,100,183,46,34,78,175,66,30,66,196,150,150,175,155,37,26,80,174,143,111,29,82,128,149,138,107,104,40,116,61,113,133,83,60,26,24,27,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,139,200,14,127,191,57,62,139,164,150,127,88,128,80,4,62,128,59,103,166,101,81,179,136,127,111,51,21,107,157,34,23,187,155,3,10,47,118,150,59,15,90,87,44,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0], value => value / 1000);
-const samples = preview.slice();
+const samples = new Float32Array(112);
 const waveContext = ui.waveform.getContext("2d");
 let Speech;
 let languages;
+let listCachedModels;
 let speech;
 let mode = "starting";
 let volume = 0;
@@ -28,11 +27,12 @@ function setMode(nextMode) {
   const idle = mode === "idle";
   const recording = mode === "recording";
   ui.record.disabled = !idle && !recording;
-  ui.record.toggleAttribute("data-recording", recording);
+  ui.record.toggleAttribute("data-recording", recording || mode === "stopping");
   ui["record-text"].textContent = recording ? "Stop recording" : mode === "stopping" ? "Finishing…" : "Record";
   ui["open-file"].disabled = !idle;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle;
+  if (!idle && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
   document.querySelector(".meter").hidden = !recording && mode !== "stopping";
@@ -70,7 +70,7 @@ function drawWaveform() {
   if (!waveContext) return;
   const { width, height } = ui.waveform;
   waveContext.clearRect(0, 0, width, height);
-  const count = Math.min(samples.length, Math.floor(width / (3.4 * devicePixelRatio)));
+  const count = Math.max(1, Math.min(samples.length, Math.floor(width / (3.4 * devicePixelRatio))));
   const step = width / count;
   const bar = Math.max(1, Math.round(step * .48));
   waveContext.fillStyle = "black";
@@ -167,7 +167,145 @@ function bytesLabel(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB` : `${Math.round(bytes / 1024)} KiB`;
 }
 
+function positionPicker() {
+  const panel = ui.picker;
+  if (!panel.matches(":popover-open")) return;
+  const view = window.visualViewport;
+  const top = (view?.offsetTop || 0) + 12;
+  const bottom = top + (view?.height || innerHeight) - 24;
+  const anchor = ui.language.getBoundingClientRect();
+  const down = bottom - anchor.bottom >= 210 || anchor.top - top < 210;
+  const room = down ? bottom - anchor.bottom : anchor.top - top;
+  panel.style.maxHeight = Math.min(360, room < 210 ? bottom - top : room) + "px";
+  panel.style.top = (room < 210 ? top : down ? anchor.bottom : anchor.top - panel.offsetHeight) + "px";
+}
+
+function selectLanguage(code) {
+  if (ui.language.value === code) return;
+  ui.language.value = code;
+  ui["language-label"].textContent = languages[code] || "Auto-detect language";
+  resetSpeech();
+  clearError();
+  if (mode === "idle") {
+    ui["benchmark-result"].hidden = true;
+    preloadDetectors();
+  }
+}
+
+function setupLanguages() {
+  const normalize = text => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const names = new Map();
+  function localName(locale, code) {
+    try {
+      if (!names.has(locale)) names.set(locale, new Intl.DisplayNames([locale], {type:"language"}));
+      return names.get(locale).of(code);
+    } catch { return ""; }
+  }
+  const entries = Object.entries(languages).sort((a, b) => a[1].localeCompare(b[1], "en"));
+  entries.unshift(["auto", "Auto-detect language"]);
+  const options = entries.map(([code, label]) => {
+    const base = code.split(/[-_]/)[0];
+    const aliases = code === "auto" ? ["авто"] :
+      [base, navigator.language, "ru"].map(locale => localName(locale, base));
+    const row = document.createElement("div");
+    row.role = "option";
+    row.id = "choice-" + code;
+    row.setAttribute("aria-label", label);
+    const title = document.createElement("span");
+    title.textContent = label;
+    const tag = document.createElement("small");
+    tag.textContent = code === "auto" ? "" : code;
+    row.append(title, tag);
+    row.addEventListener("click", () => {
+      selectLanguage(code);
+      ui.picker.hidePopover();
+      ui.language.focus({preventScroll:true});
+    });
+    row.addEventListener("pointermove", e => {
+      if (e.pointerType === "mouse") activate(row, false);
+    });
+    const terms = [code, label, ...aliases].map(normalize);
+    return {code, row, terms: [...terms, ...terms.flatMap(term => term.split(/[\s(_,\-]+/))]};
+  });
+  let active;
+  function activate(row, scroll = true) {
+    active?.classList.remove("active");
+    active = row;
+    if (!active) return ui.search.removeAttribute("aria-activedescendant");
+    active.classList.add("active");
+    ui.search.setAttribute("aria-activedescendant", active.id);
+    if (scroll) active.scrollIntoView({block:"nearest"});
+  }
+  function filter() {
+    const query = normalize(ui.search.value.trim());
+    const matches = options.filter(item => item.terms.some(term => term.startsWith(query)));
+    if (query) matches.sort((a, b) => Number(b.terms.includes(query)) - Number(a.terms.includes(query)));
+    for (const {code, row} of matches) row.setAttribute("aria-selected", String(code === ui.language.value));
+    ui.choices.replaceChildren(...matches.map(item => item.row));
+    ui["no-match"].hidden = matches.length > 0;
+    ui.choices.hidden = !matches.length;
+    ui.choices.scrollTop = 0;
+    positionPicker();
+    const preferred = matches.find(item => item.code.toLowerCase() === (query || ui.language.value.toLowerCase()));
+    activate((preferred || matches[0])?.row);
+  }
+  ui.picker.addEventListener("beforetoggle", e => {
+    if (e.newState !== "open") return;
+    ui.search.value = "";
+    filter();
+  });
+  ui.picker.addEventListener("toggle", e => {
+    if (e.newState !== "open") return;
+    positionPicker();
+    active?.scrollIntoView({block:"nearest"});
+  });
+  ui.search.addEventListener("input", filter);
+  ui.search.addEventListener("keydown", e => {
+    if (!active || e.isComposing) return;
+    if (e.key === "Enter") active.click();
+    else if (e.key === "ArrowDown") activate(active.nextElementSibling || ui.choices.firstElementChild);
+    else if (e.key === "ArrowUp") activate(active.previousElementSibling || ui.choices.lastElementChild);
+    else return;
+    e.preventDefault();
+  });
+}
+
+let storageCheck = 0;
+async function updateModels() {
+  const check = ++storageCheck;
+  const list = ui["model-list"];
+  const total = ui["model-total"];
+  const message = ui["model-message"];
+  try {
+    const models = await listCachedModels(modelBaseUrl);
+    if (check !== storageCheck) return;
+    const detectors = {"silero_vad.onnx.gz":"Silero VAD", "tinylid.bin.gz":"TinyLID"};
+    models.sort((a, b) => Number(!!detectors[b.file]) - Number(!!detectors[a.file]));
+    list.replaceChildren(...models.map(({file, size, languages: codes}) => {
+      const labels = [...new Set(codes.map(code => languages[code].split(" (")[0]))];
+      const row = document.createElement("li");
+      row.title = file;
+      const name = document.createElement("span");
+      name.textContent = detectors[file] || labels.join(", ") || file;
+      const weight = document.createElement("span");
+      weight.textContent = bytesLabel(size);
+      row.append(name, weight);
+      return row;
+    }));
+    total.textContent = bytesLabel(models.reduce((n, m) => n + m.size, 0));
+    message.hidden = models.length > 0;
+    message.textContent = "No models saved in this browser.";
+  } catch {
+    if (check !== storageCheck) return;
+    list.replaceChildren();
+    total.textContent = "";
+    message.hidden = false;
+    message.textContent = "Browser storage is unavailable.";
+  }
+}
+
 function showProgress({ file, loaded, total, percent }) {
+  if (percent === 100) void updateModels();
   // The two detector downloads can overlap. Reserve the bar for the selected ASR pack.
   if (mode === "idle") return;
   if (!file.endsWith(".tzf.gz")) {
@@ -321,8 +459,7 @@ async function getSample() {
 
 function selectSampleLanguage() {
   if (ui.language.value === "auto" || ui.language.value === "en") return;
-  ui.language.value = "en";
-  resetSpeech();
+  selectLanguage("en");
 }
 
 async function transcribeFile(file) {
@@ -336,9 +473,6 @@ async function transcribeFile(file) {
     await prepareSpeech();
     beginRecognition();
     finishTranscript(await speech.transcribe(input));
-    if (!file) samples.set(preview);
-    else samples.fill(0);
-    drawWaveform();
     setMode("idle");
   } catch (error) {
     failOperation(error);
@@ -426,12 +560,11 @@ ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
 ui.benchmark.addEventListener("click", benchmark);
-ui.language.addEventListener("change", () => {
-  resetSpeech();
-  clearError();
-  ui["benchmark-result"].hidden = true;
-  preloadDetectors();
-});
+
+window.addEventListener("resize", positionPicker);
+window.addEventListener("scroll", positionPicker);
+window.visualViewport?.addEventListener("resize", positionPicker);
+window.visualViewport?.addEventListener("scroll", positionPicker);
 
 const inputPanel = ui["input-panel"];
 inputPanel.addEventListener("dragover", (event) => {
@@ -464,11 +597,10 @@ window.addEventListener("resize", resizeWaveform);
 resizeWaveform();
 
 try {
-  ({ Speech, languages } = await import("../dist/index.js"));
-  const sortedLanguages = Object.entries(languages).sort((left, right) => left[1].localeCompare(right[1]));
-  for (const [value, label] of sortedLanguages) {
-    if (value !== "auto") ui.language.add(new Option(label, value));
-  }
+  ({ Speech, languages, listCachedModels } = await import("../dist/index.js"));
+  setupLanguages();
+  void updateModels();
+  window.addEventListener("focus", updateModels);
   setMode("idle");
   preloadDetectors();
 } catch (error) {
