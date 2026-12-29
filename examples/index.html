@@ -67,7 +67,7 @@
     </div>
     <label class="vocabulary">
       Vocabulary
-      <textarea id="vocabulary" rows="1" placeholder="Use commas or new lines" disabled
+      <textarea id="vocabulary" rows="1" placeholder="TinyASR, WebAssembly" disabled
         autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto"></textarea>
     </label>
     <div class="tools">
@@ -85,10 +85,18 @@
           <label>Vocabulary weight
             <input id="vocabulary-weight" type="number" step="any" value="1.5" inputmode="decimal">
           </label>
-          <label class="vocabulary">Context
-            <textarea id="context" rows="1" placeholder="What is the recording about?" autocomplete="off"
-              spellcheck="false" dir="auto"></textarea>
-          </label>
+          <div class="context-row">
+            <label for="context">Context</label>
+            <button type="button" id="context-info" aria-label="How Context works"
+              aria-expanded="false" aria-controls="context-help">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>
+              </svg>
+            </button>
+            <textarea id="context" rows="1" placeholder="Web audio, speech recognition"
+              aria-describedby="context-help" autocomplete="off" spellcheck="false" dir="auto"></textarea>
+          </div>
+          <p id="context-help" hidden>Describe the topic to help the model choose words that fit. List names and terms in Vocabulary, separated by commas or new lines.</p>
           <label>Language detection
             <select id="language-mode">
               <option value="fast">Fast</option>

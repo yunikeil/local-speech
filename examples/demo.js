@@ -828,6 +828,11 @@ function optionsChanged() {
   saveSettings();
 }
 ui.vocabulary.addEventListener("input", optionsChanged);
+ui["context-info"].addEventListener("click", () => {
+  const help = ui["context-help"];
+  help.hidden = !help.hidden;
+  ui["context-info"].setAttribute("aria-expanded", String(!help.hidden));
+});
 ui["speech-options"].addEventListener("input", event => {
   if (event.target !== ui["filter-search"]) optionsChanged();
 });
