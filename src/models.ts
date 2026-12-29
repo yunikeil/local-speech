@@ -21,6 +21,8 @@ export interface ModelInfo {
   size: number;
   /** Language codes sharing this file. Empty for support models. */
   languages: string[];
+  /** Present in the selected directory's cache at the time of list(). */
+  cached: boolean;
 }
 
 export interface ModelOptions {
@@ -34,6 +36,7 @@ export interface DownloadOptions extends ModelOptions {
 }
 
 type Selection = string | readonly string[];
+type Pack = Omit<ModelInfo, 'cached'>;
 
 export const supportFiles = {
   'silero-vad': 'silero_vad.onnx.gz',
@@ -42,8 +45,8 @@ export const supportFiles = {
 } as const;
 
 // Only expose packs used by the recognizer. Several codes can share one file.
-function list(): ModelInfo[] {
-  const files = new Map<string, ModelInfo>();
+function packs(): Pack[] {
+  const files = new Map<string, Pack>();
   for (const [id, file] of Object.entries(supportFiles)) {
     files.set(file, {id, file, size: manifest[file].size, languages: []});
   }
@@ -58,9 +61,9 @@ function list(): ModelInfo[] {
   return [...files.values()];
 }
 
-function select(names: Selection): ModelInfo[] {
-  const available = list();
-  const selected = new Set<ModelInfo>();
+function select(names: Selection): Pack[] {
+  const available = packs();
+  const selected = new Set<Pack>();
   for (const name of Array.isArray(names) ? names : [names]) {
     const code = typeof name === 'string' ? resolveLanguage(name) : undefined;
     const model = available.find(m => m.id === name || m.file === name || (code && m.languages.includes(code)));
@@ -78,17 +81,12 @@ async function openCache(): Promise<Cache> {
   }
 }
 
-async function cached({modelBaseUrl}: ModelOptions = {}): Promise<ModelInfo[]> {
+async function list({modelBaseUrl}: ModelOptions = {}): Promise<ModelInfo[]> {
   const base = modelDirectory(modelBaseUrl);
-  const store = await openCache();
-  const urls = new Set((await store.keys()).map(request => request.url));
-  return list().filter(m => urls.has(new URL(m.file, base).href));
-}
-
-async function downloadSize(names: Selection, options?: ModelOptions): Promise<number> {
-  const selected = select(names);
-  const saved = new Set((await cached(options)).map(m => m.file));
-  return selected.reduce((sum, m) => sum + (saved.has(m.file) ? 0 : m.size), 0);
+  // The catalog stays usable even when the browser blocks storage.
+  const keys = await openCache().then(store => store.keys()).catch(() => []);
+  const urls = new Set(keys.map(request => request.url));
+  return packs().map(pack => ({...pack, cached: urls.has(new URL(pack.file, base).href)}));
 }
 
 async function download(names: Selection, {modelBaseUrl, onProgress, signal}: DownloadOptions = {}): Promise<void> {
@@ -106,7 +104,7 @@ async function download(names: Selection, {modelBaseUrl, onProgress, signal}: Do
   }
 }
 
-async function removeFiles(files: ModelInfo[], {modelBaseUrl}: ModelOptions = {}): Promise<void> {
+async function removeFiles(files: Pack[], {modelBaseUrl}: ModelOptions = {}): Promise<void> {
   const base = modelDirectory(modelBaseUrl);
   const store = await openCache();
   await Promise.all(files.map(({file}) => {
@@ -117,25 +115,17 @@ async function removeFiles(files: ModelInfo[], {modelBaseUrl}: ModelOptions = {}
 
 /** Manage compressed models without starting a recognizer or loading WASM. */
 export const models = {
-  /** All available packs, without network or storage access. */
+  /** All available packs. If storage is unavailable, every cached flag is false. */
   list,
-  /** Inspect cache keys for this revision and directory. */
-  cached,
-  /** Check a single language, pack ID or filename. */
-  async has(name: string, options?: ModelOptions) {
-    return (await downloadSize(name, options)) === 0;
-  },
   /** Verify and cache just the selected files, without initializing WASM. */
   download,
-  /** Compressed bytes still missing, counting shared files only once. */
-  downloadSize,
   /** Removing a language also removes the pack for all languages sharing its file. */
   async remove(names: Selection, options?: ModelOptions) {
     await removeFiles(select(names), options);
   },
   /** Delete only this revision's known files from the selected directory. */
   async clear(options?: ModelOptions) {
-    await removeFiles(list(), options);
+    await removeFiles(packs(), options);
   }
 };
 

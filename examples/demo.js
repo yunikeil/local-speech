@@ -393,13 +393,14 @@ async function updateModels() {
   const total = ui["model-total"];
   const message = ui["model-message"];
   try {
-    const saved = await models.cached(modelOptions);
-    if (check !== storageCheck) return;
+    const saved = (await models.list(modelOptions)).filter(model => model.cached);
+    if (check !== storageCheck) return saved;
     list.replaceChildren(...saved.map(modelRow));
     total.textContent = bytesLabel(saved.reduce((n, m) => n + m.size, 0));
     ui["clear-models"].hidden = !saved.length;
     message.hidden = saved.length > 0;
     message.textContent = "No models saved in this browser.";
+    return saved;
   } catch {
     if (check !== storageCheck) return;
     ui["clear-models"].hidden = true;
@@ -493,13 +494,17 @@ function sessionFor(language) {
   return instance;
 }
 
-async function preloadModel(id) {
-  try {
-    if (await models.has(id, modelOptions)) return;
-    await models.download(id, {...modelOptions, signal: preload.signal});
-    await updateModels();
-  } catch {
-    // Recognition retries missing files, even when persistent storage is blocked.
+async function preloadModels() {
+  const saved = await updateModels();
+  if (!saved) return;
+  const ids = Object.keys(modelNames);
+  if (browserLanguage) ids.push(browserLanguage);
+  for (const id of ids) {
+    if (saved.some(model => model.id === id || model.languages.includes(id))) continue;
+    models.download(id, {...modelOptions, signal: preload.signal}).then(updateModels, error => {
+      // Recognition can still load missing models without persistent storage.
+      if (error.code === "UNSUPPORTED") ui["model-message"].textContent = "Browser storage is unavailable.";
+    });
   }
 }
 
@@ -779,11 +784,9 @@ try {
     selectLanguage(browserLanguage || "auto", Boolean(browserLanguage));
   }
   setupLanguages();
-  void updateModels();
+  void preloadModels();
   window.addEventListener("focus", updateModels);
   setMode("idle");
-  for (const id of Object.keys(modelNames)) void preloadModel(id);
-  if (browserLanguage) void preloadModel(browserLanguage);
 } catch (error) {
   showError(new Error(`Could not load the speech engine. Build Local Speech and serve the project over HTTP or HTTPS. ${error.message}`));
 }

@@ -135,11 +135,12 @@ try {
       await context.unroute('**/models/**');
       const inventory = await page.evaluate(async () => {
         const {models} = await import('/dist/index.js');
-        return [await models.cached({modelBaseUrl:'/models'}), await models.cached({modelBaseUrl:'/elsewhere/'})];
+        return [await models.list({modelBaseUrl:'/models'}), await models.list({modelBaseUrl:'/elsewhere/'})];
       });
+      assert.equal(inventory[0].filter(m => m.cached).length, 4);
       assert.deepEqual(inventory[0].find(m => m.file === 'en-ru-uk.tzf.gz'),
-        {id:'en-ru-uk',file:'en-ru-uk.tzf.gz',size:33400935,languages:['en','ru','uk']});
-      assert.deepEqual(inventory[1], []);
+        {id:'en-ru-uk',file:'en-ru-uk.tzf.gz',size:33400935,languages:['en','ru','uk'],cached:true});
+      assert.deepEqual(inventory[1], inventory[0].map(m => ({...m,cached:false})));
       console.log('Background preload, detection and deferred pack OK');
       if (isolated) {
         await page.evaluate(() => {
@@ -417,7 +418,8 @@ try {
       assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), settingsBeforeDelete);
       assert.deepEqual(await page.evaluate(async () => {
         const {models} = await import('/dist/index.js');
-        return Promise.all([models.cached({modelBaseUrl:'/models'}), (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
+        const saved = (await models.list({modelBaseUrl:'/models'})).filter(m => m.cached);
+        return Promise.all([saved, (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
           (await caches.match('/models/other.txt')).text()]);
       }), [[], 'other directory', 'unrelated']);
       const beforeReload = models().length;
@@ -429,11 +431,14 @@ try {
         const {models} = await import('/dist/index.js');
         const options = {modelBaseUrl:'/models/'};
         const batch = ['en','ru','uk','en-ru-uk','tinypar'];
-        const size = await models.downloadSize(batch, options);
+        const missing = async () => (await models.list(options))
+          .filter(m => !m.cached && (batch.includes(m.id) || m.languages.some(code => batch.includes(code))))
+          .reduce((sum, m) => sum + m.size, 0);
+        const size = await missing();
         const progress = [];
         await models.download(batch, {...options, onProgress: p => progress.push(p)});
-        return {size, progress, ready: await models.has('ru', options),
-          remaining: await models.downloadSize(batch, options)};
+        const russian = (await models.list(options)).find(m => m.languages.includes('ru'));
+        return {size, progress, ready:russian.cached, remaining:await missing()};
       });
       assert.equal(state.size, isolated ? 0 : 33400935);
       assert.equal(state.remaining, 0);
@@ -462,12 +467,13 @@ try {
           await models.download('tinypar', options);
           const repaired = (await (await store.match('/models/tinypar.tpar.gz')).blob()).size;
           await models.remove(['en','uk','tinypar'], options);
-          const shared = await models.has('ru', options);
+          const shared = (await models.list(options)).find(m => m.languages.includes('ru')).cached;
           const put = Cache.prototype.put;
           try {
             Cache.prototype.put = async () => { throw new DOMException('Cache full', 'QuotaExceededError'); };
             const error = await models.download('tinypar', options).then(() => null, e => e.code);
-            return {repaired, shared, error, saved:await models.has('tinypar', options)};
+            const saved = (await models.list(options)).find(m => m.id === 'tinypar').cached;
+            return {repaired, shared, error, saved};
           } finally {
             Cache.prototype.put = put;
           }

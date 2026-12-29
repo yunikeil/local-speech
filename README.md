@@ -124,7 +124,7 @@ const srt = result.toSRT();
 const vtt = result.toVTT();
 ```
 
-Word times are in seconds from the start of the input. Both subtitle methods return strings. If you edit the word timings, pass the updated array to the standalone `toSRT(words)` or `toVTT(words)` exports.
+Word times are in seconds from the start of the input. Both subtitle methods return strings. You can edit entries in `result.words` before exporting.
 
 `Speech.transcribe()` releases its resources automatically. For multiple files, reuse `await speech.transcribe(file)` on an instance. The browser decodes each file into memory before recognition, so codec support and practical file size depend on the browser and available RAM.
 
@@ -136,11 +136,13 @@ Word times are in seconds from the start of the input. Both subtitle methods ret
 import { models } from 'local-speech';
 
 const files = ['silero-vad', 'tinylid', 'tinypar', 'en'];
-console.log(await models.downloadSize(files)); // Missing bytes
-
 await models.download(files, {
   onProgress: ({ percent }) => console.log(Math.round(percent))
 });
+
+const available = await models.list();
+const saved = available.filter(model => model.cached);
+console.log(saved.map(model => model.id));
 ```
 
 | Model | Purpose | Compressed size |
@@ -156,17 +158,16 @@ For a fixed language, skip `tinylid`. If you set `paragraphs: false`, you can al
 
 | Call | Returns or performs |
 | --- | --- |
-| `models.list()` | All available models, synchronously |
-| `await models.cached()` | Models stored in this browser |
-| `await models.has('ru')` | Whether the Russian pack is cached |
-| `await models.downloadSize(['ru', 'en'])` | Missing bytes, counting each shared pack once |
+| `await models.list()` | All available packs with their current cache status |
 | `await models.download('ru')` | Verify and cache the pack |
 | `await models.remove('ru')` | Delete the shared English, Russian and Ukrainian pack |
 | `await models.clear()` | Delete SDK models for the current model directory and revision |
 
-Both lists contain `{ id, file, size, languages }`. Use a language code, pack ID or filename. The download, size and removal methods also accept arrays. Download progress covers the whole batch. Pass `{ signal: controller.signal }` to cancel a download. Completed files stay cached.
+`list()` returns one entry per file with `{ id, file, size, languages, cached }`. To check Russian support, use `available.find(m => m.languages.includes('ru'))`. If the pack is missing from the cache, its `size` is the download size in bytes.
 
-Explicit downloads require writable Cache Storage. If storage is blocked, recognition can still fetch models directly. Browsers can evict cached files. For an offline page reload, your app also needs to cache its HTML and scripts.
+`download()` and `remove()` accept a language code, pack ID, filename or an array of these. Download progress covers the whole batch. Pass `{ signal: controller.signal }` to cancel a download. Completed files stay cached.
+
+Explicit downloads require writable Cache Storage. If the browser blocks storage, `list()` reports `cached: false` for every pack and recognition can still fetch models directly. Browsers can evict cached files. For an offline page reload, your app also needs to cache its HTML and scripts.
 
 ## API
 

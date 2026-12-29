@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toSRT, toVTT } from '../dist/index.js';
+import { toSRT, toVTT } from '../src/subtitles.ts';
 
 function word(text, start, end) {
   return { text, start, end };

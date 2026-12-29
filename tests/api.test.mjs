@@ -4,8 +4,19 @@ import { Speech, SpeechError, languages, languageForLocale, models } from '../di
 import { catalog } from '../src/catalog.ts';
 import manifest from '../src/manifest.json' with {type:'json'};
 
-test('model list is local, unique and covers every language and support file', () => {
-  const all = models.list();
+test('model management has four operations and subtitle formatters belong to transcripts', async () => {
+  const sdk = await import('../dist/index.js');
+  assert.deepEqual(Object.keys(models).sort(), ['clear', 'download', 'list', 'remove']);
+  assert.equal('toSRT' in sdk, false);
+  assert.equal('toVTT' in sdk, false);
+  const empty = await new Speech().stop();
+  assert.equal(empty.toSRT(), '');
+  assert.equal(empty.toVTT(), 'WEBVTT\n\n');
+});
+
+test('model list is local, unique and usable even without Cache Storage', async () => {
+  const all = await models.list();
+  assert(all.every(model => model.cached === false));
   assert.equal(new Set(all.map(m => m.id)).size, all.length);
   assert.equal(new Set(all.map(m => m.file)).size, all.length);
   assert.deepEqual(all.filter(m => !m.languages.length).map(m => m.id), ['silero-vad','tinylid','tinypar']);
@@ -15,16 +26,15 @@ test('model list is local, unique and covers every language and support file', (
     for (const code of model.languages) assert.equal(model.file, catalog[code][0]);
   }
   all[0].languages.push('bad');
-  assert.deepEqual(models.list()[0].languages, []);
+  assert.deepEqual((await models.list())[0].languages, []);
 });
 
 test('model requests validate the full selection before accessing storage', async () => {
   for (const name of ['../silero_vad.onnx.gz', 'constructor', '', 'other.bin', null, undefined]) {
     await assert.rejects(models.remove(name), {code:'OPTIONS'});
     await assert.rejects(models.download(['ru',name]), {code:'OPTIONS'});
-    await assert.rejects(models.downloadSize(name), {code:'OPTIONS'});
-    await assert.rejects(models.has(name), {code:'OPTIONS'});
   }
+  await assert.rejects(models.list({modelBaseUrl:'file:///models'}), {code:'OPTIONS'});
   await assert.rejects(models.download('en', {modelBaseUrl:'file:///models'}), {code:'OPTIONS'});
   await assert.rejects(models.clear(), {code:'UNSUPPORTED'});
   await assert.rejects(models.download('tinylid'), {code:'UNSUPPORTED'});
