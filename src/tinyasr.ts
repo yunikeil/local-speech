@@ -2,7 +2,7 @@ import single from '../wasm/tinyasr.wasm';
 import multi from '../wasm/tinyasr-mt.wasm';
 import { initialize } from '../wasm/threads.js';
 import { catalog, resolveLanguage } from './catalog.js';
-import { chooseLanguage, nextCheck, type Prediction } from './language.js';
+import { chooseLanguage, DEFAULT_LANGUAGE_THRESHOLD, nextCheck, type Prediction } from './language.js';
 import type { Engine, EngineOptions, Publish } from './engine.js';
 import { Models, inflate } from './models.js';
 import { ReplayBuffer } from './replay.js';
@@ -38,6 +38,7 @@ export class TinyASR implements Engine {
   private speaking = false;
   private prefix = new Float32Array(10 * RATE);
   private checkAt = 3 * RATE;
+  private languageThreshold = DEFAULT_LANGUAGE_THRESHOLD;
   private pending: Prediction[] = [];
   private confidence?: number;
   private filled = 0;
@@ -221,7 +222,8 @@ export class TinyASR implements Engine {
     }
   }
 
-  start(replayId?: string) {
+  start(replayId?: string, languageThreshold = DEFAULT_LANGUAGE_THRESHOLD) {
+    this.languageThreshold = languageThreshold;
     this.replay = replayId ? new ReplayBuffer(replayId) : undefined;
     this.words = [];
     this.pending = [];
@@ -251,13 +253,14 @@ export class TinyASR implements Engine {
       return;
     }
     const best = this.pending[0];
-    const next = finishing ? undefined : nextCheck(this.filled / RATE, best);
+    const next = finishing ? undefined : nextCheck(this.filled / RATE, best, this.languageThreshold);
     if (next !== undefined) {
       this.checkAt = next * RATE;
       this.publish('detecting', {...best, nextCheckSeconds: next});
       return;
     }
-    const {language, confidence} = chooseLanguage(this.pending, navigator.language);
+    const early = !finishing && this.filled < this.prefix.length;
+    const {language, confidence} = chooseLanguage(this.pending, navigator.language, early ? this.languageThreshold : 0);
     this.pending = [];
     await this.load(language, confidence);
     this.session = this.open(true);

@@ -36,9 +36,11 @@ function setMode(nextMode) {
   ui["open-file"].disabled = !idle;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle || ui["browser-language"].checked;
+  ui.threshold.disabled = !idle;
   ui["second-pass"].disabled = !idle;
   ui["browser-language"].disabled = !idle || !browserLanguage;
   if (!idle && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
+  if (!idle && ui["threshold-panel"].matches(":popover-open")) ui["threshold-panel"].hidePopover();
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
   if (idle) ui.download.hidden = true;
@@ -218,12 +220,12 @@ function bytesLabel(bytes) {
 }
 
 function positionPicker() {
-  const panel = ui.picker;
-  if (!panel.matches(":popover-open")) return;
+  const panel = document.querySelector("[popover]:popover-open");
+  if (!panel) return;
   const view = window.visualViewport;
   const top = (view?.offsetTop || 0) + 12;
   const bottom = top + (view?.height || innerHeight) - 24;
-  const anchor = ui.language.getBoundingClientRect();
+  const anchor = (panel === ui.picker ? ui.language : ui.threshold).getBoundingClientRect();
   const down = bottom - anchor.bottom >= 210 || anchor.top - top < 210;
   const room = down ? bottom - anchor.bottom : anchor.top - top;
   panel.style.maxHeight = Math.min(360, room < 210 ? bottom - top : room) + "px";
@@ -232,6 +234,7 @@ function positionPicker() {
 
 function selectLanguage(code, useBrowser = false) {
   ui.language.value = code;
+  ui.threshold.hidden = code !== "auto";
   ui["language-label"].textContent = languages[code] || "Auto-detect";
   ui["browser-language"].checked = useBrowser;
   ui.language.disabled = useBrowser || mode !== "idle";
@@ -522,7 +525,10 @@ async function record() {
     speech = sessionFor(ui.language.value);
     if (speech.state !== "ready") showPhase(ui.language.value === "auto"
       ? "Preparing language detection…" : "Preparing speech model…");
-    await speech.start(undefined, {secondPass:ui["second-pass"].checked});
+    await speech.start(undefined, {
+      secondPass:ui["second-pass"].checked,
+      languageThreshold:ui["threshold-range"].valueAsNumber / 100
+    });
     ui.download.hidden = true;
     setMode("recording");
     beginRecognition();
@@ -639,6 +645,22 @@ ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
 ui.benchmark.addEventListener("click", benchmark);
+function updateThreshold() {
+  const label = ui["threshold-range"].value + "%";
+  ui["threshold-label"].textContent = label;
+  ui["threshold-value"].value = label;
+  ui["threshold-range"].setAttribute("aria-valuetext", label);
+}
+ui["threshold-panel"].addEventListener("toggle", positionPicker);
+ui["threshold-range"].addEventListener("input", updateThreshold);
+ui["threshold-presets"].addEventListener("click", event => {
+  if (!event.target.matches("button")) return;
+  ui["threshold-range"].value = event.target.value;
+  updateThreshold();
+  ui["threshold-panel"].hidePopover();
+  ui.threshold.focus({preventScroll:true});
+});
+updateThreshold();
 ui.timestamps.addEventListener("change", () => {
   if (!ui.transcript.hidden) renderTranscript();
 });

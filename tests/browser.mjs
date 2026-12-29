@@ -44,6 +44,7 @@ try {
       assert.equal(await page.locator('#download').isVisible(), false);
       assert.equal(await page.locator('#record').isEnabled(), true);
       assert.equal(await page.locator('#language').isDisabled(), isolated);
+      assert.equal(await page.locator('#threshold').isVisible(), !isolated);
       assert(await page.locator('#waveform').isVisible());
       assert(await page.locator('#second-pass').isChecked());
 
@@ -92,6 +93,16 @@ try {
         assert(!(await page.locator('#browser-language').isChecked()));
       }
       // Unsupported locales use TinyLID without a speculative pack download.
+      assert.equal(await page.locator('#threshold-label').innerText(), '51%');
+      await page.click('#threshold');
+      await page.click('#threshold-presets button[value="75"]');
+      assert.equal(await page.locator('#threshold-label').innerText(), '75%');
+      await page.click('#threshold');
+      await page.locator('#threshold-range').press('ArrowRight');
+      assert.equal(await page.locator('#threshold-value').innerText(), '76%');
+      await page.locator('#threshold-range').press('End');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#threshold-label').innerText(), '100%');
       await page.click('#sample');
       if (!isolated) {
         await page.getByText('Preparing language detection…', {exact:true}).waitFor();
@@ -132,7 +143,9 @@ try {
         await page.click('#record');
         await page.waitForFunction(() => Number(document.querySelector('#level').getAttribute('aria-valuenow')) > -60);
         assert(await page.locator('#second-pass').isDisabled());
+        assert(await page.locator('#threshold').isDisabled());
         await page.getByText('Detecting language…', {exact:true}).waitFor();
+        await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('Possible match'));
         await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('English ·'));
         await page.click('#record');
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
@@ -247,8 +260,8 @@ try {
         assert.equal(live.refinements,1);
         assert.equal(live.repeated,0);
         assert.deepEqual(live.guesses.map(g => g.nextCheckSeconds), [5, 10].slice(0, live.guesses.length));
-        assert(live.guesses.every(g => g.confidence < 0.75));
-        if (live.guesses.length < 2) assert(live.score >= 0.75);
+        assert(live.guesses.every(g => g.confidence < 0.51));
+        if (live.guesses.length < 2) assert(live.score >= Math.fround(0.51));
         assert.deepEqual(live.selected, [{language:'en', confidence:live.score}]);
         assert.equal(live.text.match(/welcome/ig)?.length, 1);
         assert(live.same && Object.values(live.log).every(n => n > 0));
@@ -310,6 +323,7 @@ try {
         await page.fill('#search','ru');
         await page.keyboard.press('Enter');
         assert.equal(await page.locator('#language-label').innerText(), 'Russian');
+        assert(!(await page.locator('#threshold').isVisible()));
         await page.click('#language');
         await page.locator('#choice-auto').waitFor();
         await page.fill('#search','English');
@@ -320,6 +334,10 @@ try {
         await page.fill('#search','авто');
         await page.keyboard.press('Enter');
         assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
+        assert(await page.locator('#threshold').isVisible());
+        await page.click('#threshold');
+        await page.click('#threshold-presets button[value="51"]');
+        assert.equal(await page.locator('#threshold-label').innerText(), '51%');
 
         await page.locator('#model-list li').nth(3).waitFor();
         assert(await page.evaluate(() => document.getElementById('storage').scrollWidth <= document.getElementById('storage').clientWidth));

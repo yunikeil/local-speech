@@ -31,6 +31,15 @@ test('reject invalid options before downloading anything', () => {
   assert.throws(() => new Speech({modelBaseUrl:'file:///models/'}), {code:'OPTIONS'});
   assert.throws(() => new Speech({secondPass:'false'}), {code:'OPTIONS'});
   assert.throws(() => new Speech({paragraphs:1}), {code:'OPTIONS'});
+  for (const languageThreshold of [-0.1, 51, NaN, Infinity, '0.51', null])
+    assert.throws(() => new Speech({languageThreshold}), {code:'OPTIONS'});
+});
+
+test('invalid live threshold rejects before capture or model preparation', async () => {
+  const s = new Speech({languageThreshold:0.51});
+  await assert.rejects(s.start(undefined, {languageThreshold:1.1}), {code:'OPTIONS'});
+  assert.equal(s.state,'idle');
+  s.dispose();
 });
 
 test('missing browser capabilities, unsubscribe, and disposal', async () => {

@@ -31,6 +31,8 @@ On page load, the demo prepares Silero VAD, TinyLID, TinyPar and the speech pack
 
 **Browser language** starts checked when the browser locale is supported. This locks the language picker and skips speech language detection. Clear the checkbox to switch to **Auto-detect** (TinyLID) and unlock manual selection. Unsupported browser locales start in automatic mode. The English sample and benchmark leave your selection unchanged.
 
+In **Auto-detect**, click **51%** to set the minimum confidence for an early live decision. Use the slider or choose 51%, 75% or 85%. Lower values can start recognition sooner but can also select the wrong language. The next recording uses your setting. Reloading restores 51%.
+
 The microphone meter displays the incoming waveform, digital level in dB relative to full scale and elapsed time. It starts when audio arrives, even if the model is still loading. **Second pass** is checked in the demo. **Show timestamps** adds a start time to each phrase. Toggle it during or after transcription without running the recognizer again. Copy text and subtitle exports use the final transcript independently of this display setting.
 
 The preload is specific to the demo. Importing the SDK makes no requests. To use the browser language in your own app, import `languageForLocale` and pass `languageForLocale(navigator.language) ?? 'auto'` as the `language` option.
@@ -130,6 +132,7 @@ try {
 | `threads` | `'auto'` | Select up to four CPU threads automatically, or request 1–16. Read `speech.threads` after preparation. |
 | `modelBaseUrl` | Pinned TinyASR repository | Set a directory such as `'/models/'` to host the weights yourself. |
 | `cache` | `true` | Use browser Cache Storage if available. Set to false to skip persistent reads and writes. |
+| `languageThreshold` | `0.51` | Minimum confidence from 0 to 1 for early language selection in live auto mode. Override per recording with `speech.start(stream, { languageThreshold: 0.75 })`. |
 | `secondPass` | `false` | Retain live audio locally for refinement on stop. |
 | `paragraphs` | `true` | Format long transcripts with TinyPar. |
 
@@ -151,9 +154,9 @@ try {
 
 [TinyASR](https://github.com/dkaraush/tinyasr) provides streaming and full-context file recognition, punctuation, timed words, Silero VAD and end-of-turn detection. The upstream project lists 75 languages and script variants. The menu exposes additional regional and writing options. English, Russian and Ukrainian share one 31.9 MiB download. The VAD adds 1.85 MiB and automatic language identification adds 3.70 MiB.
 
-With `auto`, `prepare()` loads the detector, VAD and optional paragraph formatter. For live audio, TinyLID checks a three-second window. If the leading score is below 75%, the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the streaming recognizer processes the buffered audio once. Files use the available audio directly.
+With `auto`, `prepare()` loads the detector, VAD and optional paragraph formatter. For live audio, TinyLID checks a three-second window. If the leading score is below the threshold (51% by default), the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the streaming recognizer processes the buffered audio once. Files use the available audio directly.
 
-When the top two scores differ by at most five percentage points and the second scores at least 20%, the browser language can break the tie. The selected language keeps its original score. The `confidence` event field and `transcript.languageConfidence` range from 0 to 1 and describe language identification only. They are undefined for a fixed language or when no speech was detected.
+When the top two scores differ by at most five percentage points and the second scores at least 20%, the browser language can break the tie. For early decisions the chosen language must also meet the threshold. The selected language keeps its original score. The `confidence` event field and `transcript.languageConfidence` range from 0 to 1 and describe language identification only. They are undefined for a fixed language or when no speech was detected.
 
 Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
 

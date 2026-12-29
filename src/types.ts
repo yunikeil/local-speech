@@ -1,6 +1,8 @@
 export interface SpeechOptions {
   /** A TinyASR language code, or 'auto' to identify one language per recording. */
   language?: string;
+  /** Confidence for early live language selection, in [0, 1]. Default 0.51. */
+  languageThreshold?: number;
   /** A directory containing version-matched .gz files. Defaults to the pinned upstream revision. */
   modelBaseUrl?: string | URL;
   /** Total WASM threads, including the recognition worker. */

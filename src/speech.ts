@@ -2,12 +2,19 @@ import workerSource from './worker.ts?inline';
 import { capture, decodeAudio } from './audio.js';
 import { resolveLanguage } from './catalog.js';
 import { modelDirectory } from './models.js';
+import { DEFAULT_LANGUAGE_THRESHOLD } from './language.js';
 import { removeReplay } from './replay.js';
 import { Events } from './events.js';
 import { toSRT, toVTT } from './subtitles.js';
 import { SpeechError } from './types.js';
 import type { ErrorCode, Segment, SpeechOptions, SpeechState, Transcript } from './types.js';
 import type { Request, EngineOptions } from './engine.js';
+
+function validateThreshold(value = DEFAULT_LANGUAGE_THRESHOLD): number {
+  if (!Number.isFinite(value) || value < 0 || value > 1)
+    throw new SpeechError('OPTIONS', 'languageThreshold must be between 0 and 1');
+  return value;
+}
 
 function transcript(segment: Segment): Transcript {
   return {...segment, toSRT: () => toSRT(segment.words), toVTT: () => toVTT(segment.words)};
@@ -26,6 +33,7 @@ export class Speech extends Events {
   private count = 0;
   private options: EngineOptions;
   private readonly secondPass: boolean;
+  private readonly languageThreshold: number;
   private replayId?: string;
   private worker?: Worker;
   private url?: string;
@@ -52,6 +60,7 @@ export class Speech extends Events {
     if (options.paragraphs !== undefined && typeof options.paragraphs !== 'boolean')
       throw new SpeechError('OPTIONS', 'paragraphs must be a boolean');
     this.secondPass = options.secondPass ?? false;
+    this.languageThreshold = validateThreshold(options.languageThreshold);
     this.options = {language, threads, modelBaseUrl, cache: options.cache ?? true, paragraphs: options.paragraphs ?? true};
   }
 
@@ -141,7 +150,9 @@ export class Speech extends Events {
     } else await this.init;
   }
 
-  async start(stream?: MediaStream, {secondPass = this.secondPass}: Pick<SpeechOptions, 'secondPass'> = {}): Promise<void> {
+  async start(stream?: MediaStream, options: Pick<SpeechOptions, 'secondPass' | 'languageThreshold'> = {}): Promise<void> {
+    const {secondPass = this.secondPass, languageThreshold = this.languageThreshold} = options;
+    validateThreshold(languageThreshold);
     if (typeof secondPass !== 'boolean') throw new SpeechError('OPTIONS', 'secondPass must be a boolean');
     const session = this.begin('starting');
     this.last = undefined;
@@ -166,7 +177,7 @@ export class Speech extends Events {
       session.signal.throwIfAborted();
       this.input = device;
       this.replayId = secondPass ? crypto.randomUUID() : undefined;
-      await this.rpc({op:'start', replayId:this.replayId});
+      await this.rpc({op:'start', replayId:this.replayId, languageThreshold});
       session.signal.throwIfAborted();
       started = true;
       for (const pcm of queue) send(pcm);
