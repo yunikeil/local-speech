@@ -1,5 +1,8 @@
 name: Test
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -7,13 +10,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - run: npm test
       - run: npm run models
       - run: npm run test:browser
-      - run: npm pack --dry-run
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        with:
+          name: npm-package
+          path: localruntime-local-speech-*.tgz
+          if-no-files-found: error
+          retention-days: 1
