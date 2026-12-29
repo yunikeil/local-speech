@@ -36,6 +36,7 @@ export class TinyASR implements Engine {
   private language = '';
   private words: Word[] = [];
   private speaking = false;
+  private lastSpeechEnd = 0;
   private prefix = new Float32Array(10 * RATE);
   private checkAt = 3 * RATE;
   private languageThreshold = DEFAULT_LANGUAGE_THRESHOLD;
@@ -189,8 +190,10 @@ export class TinyASR implements Engine {
   }
 
   private end(at: number) {
-    if (this.speaking) this.publish('speechend', {at});
+    if (!this.speaking) return;
     this.speaking = false;
+    this.lastSpeechEnd = at;
+    this.publish('speechend', {at});
   }
 
   private events(data: NativeEvent[], live = true) {
@@ -208,8 +211,8 @@ export class TinyASR implements Engine {
         this.words = words;
         continue;
       }
-      // An eou can immediately precede the final commit for the same turn.
-      if (live && event.type === 'partial' && words.length && !this.speaking) {
+      // TinyASR can revise the same partial after an end-of-turn event.
+      if (live && event.type === 'partial' && !this.speaking && words.length && words[0].start >= this.lastSpeechEnd) {
         this.speaking = true;
         this.publish('speechstart', {at: words[0].start});
       }
@@ -232,6 +235,7 @@ export class TinyASR implements Engine {
     this.filled = this.offset = 0;
     this.language = this.options.language;
     this.speaking = false;
+    this.lastSpeechEnd = 0;
     if (!this.lid) this.session = this.open(true);
   }
 

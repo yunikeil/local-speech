@@ -56,6 +56,26 @@ test('a revised live guess loads only the final pack and replays every sample on
   assert.deepEqual(Float32Array.from(chunks.flatMap(chunk => [...chunk])), audio);
 });
 
+test('a trailing partial after end-of-turn cannot restart the same speech interval', async () => {
+  const TinyASR = await loadEngine();
+  const boundaries = [];
+  const engine = new TinyASR({language:'auto'}, (name, data) => {
+    if (name === 'speechstart' || name === 'speechend') boundaries.push([name, data.at]);
+  });
+  const word = {text:'Hello.',start:0.12,end:1.48};
+  const next = {text:'Again.',start:2.24,end:4.52};
+  engine.lid = 1;
+  engine.start();
+  engine.events([{type:'partial', open:[word], tail:[]}, {type:'eou', at:1.72, p:0.9}]);
+  engine.events([{type:'partial', open:[word], tail:[]}, {type:'commit', words:[word]}]);
+  engine.events([{type:'partial', open:[next], tail:[]}, {type:'commit', words:[next]}]);
+  engine.start();
+  engine.events([{type:'partial', open:[word], tail:[]}]);
+  assert.deepEqual(boundaries, [
+    ['speechstart',0.12], ['speechend',1.72], ['speechstart',2.24], ['speechend',4.52], ['speechstart',0.12]
+  ]);
+});
+
 test('final TinyPar replacement keeps real timestamps and never appends the transcript twice', async () => {
   const TinyASR = await loadEngine();
   const events = [];
