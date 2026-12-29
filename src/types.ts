@@ -21,6 +21,8 @@ export interface Segment {
   text: string;
   words: Word[];
   language: string;
+  /** TinyLID score in [0, 1]. Absent for a fixed language or no detection. */
+  languageConfidence?: number;
 }
 
 export interface Transcript extends Segment {
@@ -49,7 +51,9 @@ export class SpeechError extends Error {
 export interface SpeechEvents {
   partial: Segment;
   result: Segment;
-  language: { language: string };
+  language: { language: string; confidence?: number };
+  /** The current guess needs more audio. No language pack has been selected yet. */
+  detecting: { language: string; confidence: number; nextCheckSeconds: number };
   progress: Progress;
   level: { rms: number };
   speechstart: { at: number };

@@ -2,6 +2,7 @@ import single from '../wasm/tinyasr.wasm';
 import multi from '../wasm/tinyasr-mt.wasm';
 import { initialize } from '../wasm/threads.js';
 import { catalog, resolveLanguage } from './catalog.js';
+import { chooseLanguage, nextCheck, type Prediction } from './language.js';
 import type { Engine, EngineOptions, Publish } from './engine.js';
 import { Models, inflate } from './models.js';
 import { SpeechError, type Segment, type Word } from './types.js';
@@ -15,10 +16,7 @@ const RATE = 16_000;
 const unpack = (encoded: string) => inflate(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-function segment(words: Word[], language: string): Segment {
-  return { language, words, text: words.map((w, i) => (i && !w.join ? ' ' : '') + w.text).join('') };
-}
+const candidates = encoder.encode(Object.keys(catalog).join(',') + '\0');
 
 // A single WASM instance owns the VAD, detector, and at most one loaded ASR pack.
 export class TinyASR implements Engine {
@@ -28,13 +26,17 @@ export class TinyASR implements Engine {
   private threads = 1;
   private vad!: Uint8Array;
   private lid = 0;
+  private codes: (string | undefined)[] = [];
   private model = 0;
   private pack = '';
   private session = 0;
   private language = '';
   private words: Word[] = [];
   private speaking = false;
-  private prefix = new Float32Array(3 * RATE);
+  private prefix = new Float32Array(10 * RATE);
+  private checkAt = 3 * RATE;
+  private pending: Prediction[] = [];
+  private confidence?: number;
   private filled = 0;
   private offset = 0;
 
@@ -103,13 +105,16 @@ export class TinyASR implements Engine {
       if (!this.lid || this.bytes(this.vad, (v, n) => this.x.tinylid_set_vad(this.lid, v, n)) !== 0)
         throw new SpeechError('MODEL', 'Could not load TinyLID or Silero VAD');
       this.configure(this.lid, this.x.tinylid_set_parallel_for);
+      this.codes = Array.from({length: this.x.tinylid_num_languages(this.lid)}, (_, i) =>
+        resolveLanguage(this.string(this.x.tinylid_language(this.lid, i))));
     } else await this.load(this.options.language);
     return this.threads;
   }
 
-  private async load(language: string) {
+  private async load(language: string, confidence?: number) {
     // Report the detector's decision even while its ASR pack is still downloading.
-    if (this.lid) this.publish('language', {language});
+    this.confidence = confidence;
+    if (this.lid) this.publish('language', {language, confidence});
     const [file] = catalog[language];
     if (this.pack !== file) {
       const data = new Uint8Array(await this.models.read(file));
@@ -124,18 +129,31 @@ export class TinyASR implements Engine {
     this.language = language;
   }
 
-  private detect(audio: Float32Array) {
-    if (!audio.length) return '';
-    const candidates = encoder.encode(Object.keys(catalog).join(',') + '\0');
-    return this.bytes(candidates, list => this.pcm(audio, (p, n) => this.alloc(64, out => {
-      const rc = this.x.tinylid_detect(this.lid, p, n, list, out, 64, 0);
-      if (rc < 0) throw new SpeechError('LANGUAGE', 'Language detection failed');
-      if (!rc) return '';
-      const code = this.string(out);
-      const language = resolveLanguage(code);
-      if (!language) throw new SpeechError('LANGUAGE', 'Unsupported detection: ' + code);
-      return language;
-    })));
+  private detect(audio: Float32Array): Prediction[] {
+    if (!audio.length) return [];
+    // Same VAD, fast prediction and candidate restriction as tinylid_detect, but
+    // keep the runner-up too so a near tie can be resolved without a second pass.
+    return this.pcm(audio, (p, n) => this.alloc(audio.byteLength, speech => {
+      const length = Number(this.x.tinylid_speech(this.lid, p, n, speech));
+      if (length < 0 || length > n) throw new SpeechError('LANGUAGE', 'Speech detection failed');
+      if (!length) return [];
+      return this.alloc(this.codes.length * 4, out => {
+        const rc = this.x.tinylid_predict_parallel(this.lid, speech, length, RATE, 0, out);
+        if (rc || this.bytes(candidates, list => this.x.tinylid_restrict(this.lid, out, list, out)))
+          throw new SpeechError('LANGUAGE', 'Language detection failed');
+        const scores = new Float32Array(this.memory.buffer, out, this.codes.length);
+        const ranked: Prediction[] = [];
+        this.codes.forEach((language, i) => {
+          if (language && scores[i] > 0) ranked.push({language, confidence: scores[i]});
+        });
+        return ranked.sort((a, b) => b.confidence - a.confidence);
+      });
+    }));
+  }
+
+  private segment(words: Word[]): Segment {
+    const text = words.map((w, i) => (i && !w.join ? ' ' : '') + w.text).join('');
+    return {text, words, language: this.language, languageConfidence: this.confidence};
   }
 
   private open(live: boolean) {
@@ -166,10 +184,10 @@ export class TinyASR implements Engine {
         this.speaking = true;
         this.publish('speechstart', {at: words[0].start});
       }
-      if (event.type === 'partial') this.publish('partial', segment(words, this.language));
+      if (event.type === 'partial') this.publish('partial', this.segment(words));
       else if (words.length) {
         for (const word of words) this.words.push(word);
-        this.publish('result', segment(words, this.language));
+        this.publish('result', this.segment(words));
         if (live) this.end(words[words.length - 1].end);
       }
     }
@@ -177,6 +195,9 @@ export class TinyASR implements Engine {
 
   start() {
     this.words = [];
+    this.pending = [];
+    this.checkAt = 3 * RATE;
+    this.confidence = undefined;
     this.filled = this.offset = 0;
     this.language = this.options.language;
     this.speaking = false;
@@ -188,53 +209,69 @@ export class TinyASR implements Engine {
     this.events(JSON.parse(events));
   }
 
-  private async identify() {
+  private async identify(finishing = false) {
     const initial = this.prefix.subarray(0, this.filled);
-    const language = this.detect(initial);
-    if (language) {
-      await this.load(language);
-      this.session = this.open(true);
-      for (let i = 0; i < initial.length; i += 640) this.feed(initial.subarray(i, i + 640));
-      this.filled = 0;
-    } else if (this.filled === this.prefix.length) {
+    const predictions = this.detect(initial);
+    if (predictions.length) this.pending = predictions;
+    if (!this.pending.length) {
+      if (finishing) return;
       // Preserve timing and the most recent second across silent windows.
-      this.prefix.copyWithin(0, this.filled - RATE);
+      this.prefix.copyWithin(0, this.filled - RATE, this.filled);
       this.offset += (this.filled - RATE) / RATE;
       this.filled = RATE;
+      return;
     }
+    const best = this.pending[0];
+    const next = finishing ? undefined : nextCheck(this.filled / RATE, best);
+    if (next !== undefined) {
+      this.checkAt = next * RATE;
+      this.publish('detecting', {...best, nextCheckSeconds: next});
+      return;
+    }
+    const {language, confidence} = chooseLanguage(this.pending, navigator.language);
+    this.pending = [];
+    await this.load(language, confidence);
+    this.session = this.open(true);
+    // Replay once, after choosing. No provisional text or downloads for rejected guesses.
+    for (let i = 0; i < initial.length; i += 640) this.feed(initial.subarray(i, i + 640));
+    this.filled = 0;
+    this.prefix.fill(0);
   }
 
   async push(pcm: Float32Array) {
     while (!this.session && pcm.length) {
-      const count = Math.min(this.prefix.length - this.filled, pcm.length);
+      const count = Math.min(this.checkAt - this.filled, pcm.length);
       this.prefix.set(pcm.subarray(0, count), this.filled);
       this.filled += count;
       pcm = pcm.subarray(count);
-      if (this.filled === this.prefix.length) await this.identify();
+      if (this.filled === this.checkAt) await this.identify();
     }
     if (pcm.length) this.feed(pcm);
   }
 
   async finish() {
-    if (!this.session && this.filled) await this.identify();
+    if (!this.session && this.filled) await this.identify(true);
     if (this.session) {
       try { this.events(JSON.parse(this.string(this.x.tinyasr_session_finish(this.session)))); }
       finally { this.x.tinyasr_session_free(this.session); this.session = 0; }
     }
     this.end(this.words.at(-1)?.end ?? this.offset);
     this.prefix.fill(0);
-    return segment(this.words, this.language);
+    return this.segment(this.words);
   }
 
   async file(audio: Float32Array) {
     this.words = [];
     this.offset = 0;
     if (this.lid) {
-      let lang = '';
-      for (let i = 0; i < audio.length && !lang; i += RATE * 59)
-        lang = this.detect(audio.subarray(i, i + RATE * 60));
-      if (!lang) return segment([], 'auto');
-      await this.load(lang);
+      this.language = 'auto';
+      this.confidence = undefined;
+      let predictions: Prediction[] = [];
+      for (let i = 0; i < audio.length && !predictions.length; i += RATE * 59)
+        predictions = this.detect(audio.subarray(i, i + RATE * 60));
+      if (!predictions.length) return this.segment([]);
+      const {language, confidence} = chooseLanguage(predictions, navigator.language);
+      await this.load(language, confidence);
     }
     const f = this.open(false);
     const drain = () => {
@@ -248,7 +285,7 @@ export class TinyASR implements Engine {
       }
       this.x.tinyasr_file_finish(f);
       drain();
-      return segment(this.words, this.language);
+      return this.segment(this.words);
     } finally { this.x.tinyasr_file_free(f); }
   }
 }

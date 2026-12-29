@@ -147,13 +147,18 @@ function beginTranscript(state, hint) {
   renderTranscript();
 }
 
+function languageLabel(language, confidence) {
+  const name = languages[language] || language;
+  return Number.isFinite(confidence) ? `${name} · ${Math.round(confidence * 100)}%` : name;
+}
+
 function finishTranscript(transcript) {
   ui.download.hidden = true;
   finalTranscript = transcript;
   settledText = transcript.text;
   partialText = "";
-  const language = languages[transcript.language];
-  ui["transcript-state"].textContent = transcript.text.trim() ? language || "Complete" : "Complete";
+  ui["transcript-state"].textContent = transcript.text.trim()
+    ? languageLabel(transcript.language, transcript.languageConfidence) : "Complete";
   ui["placeholder-text"].textContent = "No speech was detected.";
   renderTranscript();
 }
@@ -187,12 +192,16 @@ function showProgress({ file, loaded, total, percent }) {
 function createSpeech() {
   const instance = new Speech({ language: ui.language.value, modelBaseUrl, threads: "auto" });
   instance.on("progress", showProgress);
-  instance.on("language", ({ language }) => {
-    const label = languages[language] || language;
+  instance.on("detecting", ({ language, confidence }) => {
+    showPhase("Still detecting the language. Keep speaking…");
+    ui["transcript-state"].textContent = "Possible match · " + languageLabel(language, confidence);
+  });
+  instance.on("language", ({ language, confidence }) => {
+    const label = languageLabel(language, confidence);
     if (mode !== "benchmark") ui["transcript-state"].textContent = label;
     if (ui.language.value === "auto") {
       showPhase(mode === "benchmark" ? label + " detected · Transcribing…" :
-        mode === "file" ? "Transcribing…" : "Listening…");
+        mode === "recording" ? "Listening…" : "Transcribing…");
     }
   });
   instance.on("level", ({ rms }) => {

@@ -106,9 +106,10 @@ try {
 
 | Event | Payload |
 | --- | --- |
-| `partial`, `result` | `{ text, words, language }` draft or finalized segment |
+| `partial`, `result` | `{ text, words, language, languageConfidence? }` draft or finalized segment |
 | `speechstart`, `speechend` | `{ at }` live recognition boundaries, seconds from the beginning of the stream |
-| `language` | `{ language }` selected code. In automatic mode this fires before loading the selected speech pack. |
+| `detecting` | `{ language, confidence, nextCheckSeconds }` tentative live guess and the next audio window length in seconds |
+| `language` | `{ language, confidence? }` selected code. In automatic mode this fires before loading the selected speech pack. |
 | `progress` | `{ file, loaded, total, percent, cached }` per model file in bytes, percent from 0 to 100 |
 | `level` | `{ rms }` microphone or stream amplitude |
 | `error` | `SpeechError` emitted on processing failures. Catch rejected methods as well. |
@@ -119,7 +120,11 @@ try {
 
 [TinyASR](https://github.com/dkaraush/tinyasr) provides streaming and full-context file recognition, punctuation, timed words, Silero VAD and end-of-turn detection. The upstream project lists 75 languages and script variants. The menu exposes additional regional and writing options. English, Russian and Ukrainian share one 31.9 MiB download. The VAD adds 1.85 MiB and automatic language identification adds 3.70 MiB.
 
-With `auto`, `prepare()` loads the detector and VAD. The first detected language then selects a pack. Live detection uses a three-second window and replays the buffered audio. Short recordings are checked at stop. Silence can produce an empty transcript. Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
+With `auto`, `prepare()` loads the detector and VAD. For live audio, TinyLID checks a three-second window. If the leading score is below 85%, the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the recognizer processes the buffered audio once. Files use the available audio directly.
+
+When the top two scores differ by at most five percentage points and the second scores at least 20%, the browser language can break the tie. The selected language keeps its original score. The `confidence` event field and `transcript.languageConfidence` range from 0 to 1 and describe language identification only. They are undefined for a fixed language or when no speech was detected.
+
+Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
 
 Importing the library makes no requests. The default configuration retrieves model files from GitHub over HTTPS. The host can see the requested pack and ordinary network metadata. Audio and transcripts never go to that host. For deployments without third-party requests, copy the downloaded `models/` directory to your own origin and set `modelBaseUrl`. Serve the original `.gz` bytes as `application/octet-stream` without `Content-Encoding: gzip`. File integrity is checked against the pinned Git blob IDs. A browser can evict cached files. An offline page reload also requires your application to cache its own HTML and scripts.
 

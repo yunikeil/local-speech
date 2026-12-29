@@ -49,11 +49,12 @@ try {
       await page.getByText('Preparing language detection…', {exact:true}).waitFor();
       preload.resolve();
       await page.locator('#download').waitFor();
-      assert.equal(await page.locator('#transcript-state').innerText(), 'English');
+      assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
       assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       pack.resolve();
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
       assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       await context.unroute('**/models/**');
@@ -61,7 +62,9 @@ try {
       if (isolated) {
         await page.click('#record');
         await page.getByText('Detecting language…', {exact:true}).waitFor();
-        await page.waitForFunction(() => document.querySelector('#transcript-state').textContent === 'English');
+        await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('Possible match · '));
+        assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+        await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('English ·'));
         await page.click('#record');
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
         assert.match(await page.locator('#transcript-text').innerText(), /local speech|recording|device/i);
@@ -82,6 +85,7 @@ try {
         const repeated = await s.transcribe(file);
         const ms = performance.now() - start;
         const info = {threads:s.threads, text:t.text, language:t.language, words:t.words.length,
+          enConfidence:t.languageConfidence, ruConfidence:other.languageConfidence,
           ru:other.text, ruCode:other.language, vtt:t.toVTT(), srt:t.toSRT(), repeated:repeated.text, ms, progress};
         s.dispose();
         return info;
@@ -92,6 +96,9 @@ try {
       assert.equal(result.language,'en');
       assert.match(result.ru,/русской речи/i);
       assert.equal(result.ruCode,'ru');
+      assert(result.enConfidence > 0.8 && result.enConfidence <= 1);
+      assert(result.ruConfidence > 0.8 && result.ruConfidence <= 1);
+      console.log('TinyLID confidence', {en:result.enConfidence, ru:result.ruConfidence});
       assert.equal(result.repeated, result.text);
       assert.match(result.vtt,/^WEBVTT[\s\S]*--> /);
       assert.match(result.srt,/00:00:\d\d,\d{3} --> /);
@@ -120,13 +127,13 @@ try {
           media.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
           try {
             const permission = await denied.start().catch(e => e.code);
-            return {badFile, disposed:await pending, text:staticResult.text, permission};
+            return {badFile, disposed:await pending, text:staticResult.text, permission, manualScore:staticResult.languageConfidence};
           } finally {
             denied.dispose();
             media.getUserMedia = get;
           }
         });
-        assert.deepEqual(api,{badFile:'DECODE', disposed:'DISPOSED', text:result.text, permission:'PERMISSION'});
+        assert.deepEqual(api,{badFile:'DECODE', disposed:'DISPOSED', text:result.text, permission:'PERMISSION', manualScore:undefined});
       }
       await page.context().setOffline(false);
       if (isolated) {
@@ -134,6 +141,11 @@ try {
           const s = new Speech(options);
           await s.prepare();
           const log = {partial:0, result:0, speechstart:0, speechend:0};
+          const guesses = [], selected = [], boundaries = [];
+          s.on('speechstart', ({at}) => boundaries.push(['start', at]));
+          s.on('speechend', ({at}) => boundaries.push(['end', at]));
+          s.on('detecting', p => guesses.push(p));
+          s.on('language', p => selected.push(p));
           for (const key of Object.keys(log)) s.on(key, () => log[key]++);
           const context = new AudioContext({sampleRate:48000});
           const source = context.createBufferSource();
@@ -152,12 +164,16 @@ try {
           track.stop();
           await context.close();
           s.dispose();
-          return {text:a.text,language:a.language,same:a===b,busy,preserved,log};
+          return {text:a.text,language:a.language,score:a.languageConfidence,guesses,selected,boundaries,same:a===b,busy,preserved,log};
         });
         console.log('MediaStream',live);
         assert.equal(live.preserved,'live');
         assert.equal(live.busy,'BUSY');
         assert.equal(live.language,'en');
+        assert.deepEqual(live.guesses.map(g => g.nextCheckSeconds), [5, 10]);
+        assert(live.guesses.every(g => g.confidence < 0.85));
+        assert.deepEqual(live.selected, [{language:'en', confidence:live.score}]);
+        assert.equal(live.text.match(/welcome/ig)?.length, 1);
         assert(live.same && Object.values(live.log).every(n => n > 0));
         assert.equal(live.log.speechstart, live.log.result);
         assert.equal(live.log.speechend, live.log.result);
