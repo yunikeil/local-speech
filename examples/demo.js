@@ -3,7 +3,9 @@ const modelBaseUrl = ["127.0.0.1", "localhost"].includes(location.hostname)
   ? new URL("../models/", import.meta.url).href
   : undefined;
 const sampleUrl = new URL("./sample.wav", import.meta.url);
-const samples = new Float32Array(60);
+// RMS envelope of the bundled English sample, in thousandths. No request on page load.
+const preview = Float32Array.from([0,0,112,173,154,37,102,204,113,71,119,106,149,158,32,128,133,38,40,4,115,122,60,8,77,103,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,100,183,46,34,78,175,66,30,66,196,150,150,175,155,37,26,80,174,143,111,29,82,128,149,138,107,104,40,116,61,113,133,83,60,26,24,27,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,139,200,14,127,191,57,62,139,164,150,127,88,128,80,4,62,128,59,103,166,101,81,179,136,127,111,51,21,107,157,34,23,187,155,3,10,47,118,150,59,15,90,87,44,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0], value => value / 1000);
+const samples = preview.slice();
 const waveContext = ui.waveform.getContext("2d");
 let Speech;
 let languages;
@@ -19,9 +21,7 @@ let settledText = "";
 let partialText = "";
 
 function updateConnection() {
-  const offline = !navigator.onLine;
-  ui.connection.textContent = offline ? "Network offline" : "Network online";
-  ui["connection-dot"].toggleAttribute("data-offline", offline);
+  ui.connection.hidden = navigator.onLine;
 }
 
 function setMode(nextMode) {
@@ -35,12 +35,17 @@ function setMode(nextMode) {
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle;
   ui.benchmark.disabled = !idle;
-  ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Run benchmark";
+  ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
+  document.querySelector(".meter").hidden = !recording && mode !== "stopping";
+  if (mode === "idle") {
+    ui.download.hidden = true;
+    ui["model-message"].hidden = true;
+  }
 }
 
 function setModelStatus(message, state) {
   ui["model-message"].textContent = message;
-  ui["model-dot"].dataset.state = state;
+  ui["model-message"].hidden = state !== "working";
 }
 
 function showError(error) {
@@ -56,25 +61,25 @@ function showError(error) {
   ui.error.hidden = false;
 }
 
-function setSignal(label, active = false) {
+function setSignal(label) {
   ui["signal-label"].textContent = label;
-  ui["signal-light"].toggleAttribute("data-active", active);
 }
 
 function drawWaveform() {
   if (!waveContext) return;
   const { width, height } = ui.waveform;
   waveContext.clearRect(0, 0, width, height);
-  const step = width / samples.length;
-  const unit = Math.max(1, devicePixelRatio);
-  const barWidth = Math.max(unit, step * 0.39);
-  const mid = height * 0.47;
-  const active = mode === "recording" || mode === "stopping" || samples.some(value => value > 0);
-  for (let index = 0; index < samples.length; index += 1) {
-    const level = Math.min(1, Math.sqrt(samples[index]) * 2.4);
-    const barHeight = Math.max(active ? 2 * unit : unit, level * height * 0.76);
-    waveContext.fillStyle = level > 0.05 ? "#cdfba8" : "#6e8d7e";
-    waveContext.fillRect((index + 0.5) * step - barWidth / 2, mid - barHeight / 2, barWidth, barHeight);
+  const count = Math.min(samples.length, Math.floor(width / (3.4 * devicePixelRatio)));
+  const step = width / count;
+  const bar = Math.max(1, Math.round(step * .48));
+  waveContext.fillStyle = "black";
+  for (let i = 0; i < count; i++) {
+    const first = Math.floor(i * samples.length / count);
+    const last = Math.floor((i + 1) * samples.length / count);
+    const rms = Math.max(...samples.subarray(first, last));
+    const level = Math.min(1, (rms * 3.2) ** .78);
+    const h = Math.max(bar, Math.round(height * level));
+    waveContext.fillRect(Math.round((i + .5) * step - bar / 2), Math.round((height - h) / 2), bar, h);
   }
 }
 
@@ -86,6 +91,8 @@ function resizeWaveform() {
 }
 
 function startMeter() {
+  samples.fill(0);
+  drawWaveform();
   const startedAt = performance.now();
   ui["record-time"].hidden = false;
   ui["record-time"].textContent = "00:00";
@@ -103,7 +110,6 @@ function startMeter() {
 function stopMeter() {
   clearInterval(clock);
   volume = 0;
-  samples.fill(0);
   ui["record-time"].hidden = true;
   drawWaveform();
 }
@@ -116,6 +122,7 @@ function appendResult(text) {
 }
 
 function renderTranscript() {
+  ui.transcript.hidden = false;
   const wrapper = ui["transcript-content"];
   const atBottom = wrapper.scrollHeight - wrapper.scrollTop - wrapper.clientHeight < 28;
   const hasText = Boolean(settledText || partialText);
@@ -155,9 +162,9 @@ function bytesLabel(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB` : `${Math.round(bytes / 1024)} KiB`;
 }
 
-function showProgress({ loaded, total, percent, file }) {
-  ui.download.hidden = false;
-  const displayFile = file?.split(/[/\\]/).filter(Boolean).at(-1) || "Model files";
+function showProgress({ loaded, total, percent }) {
+  ui.download.hidden = percent === 100;
+  ui["model-message"].hidden = true;
   const percentage = Number.isFinite(percent) ? percent : total > 0 ? (loaded / total) * 100 : undefined;
   if (percentage === undefined) {
     ui["download-bar"].removeAttribute("value");
@@ -166,7 +173,7 @@ function showProgress({ loaded, total, percent, file }) {
     ui["download-bar"].value = percentage;
   }
   const size = total > 0 ? `${bytesLabel(loaded)} of ${bytesLabel(total)}` : bytesLabel(loaded);
-  ui["download-message"].textContent = `${displayFile} · ${size}`;
+  ui["download-message"].textContent = `Loading model · ${size}`;
 }
 
 function createSpeech() {
@@ -177,11 +184,11 @@ function createSpeech() {
   });
   instance.on("speechstart", () => {
     speaking = true;
-    if (mode === "recording") setSignal("Speech detected", true);
+    if (mode === "recording") setSignal("Speech detected");
   });
   instance.on("speechend", () => {
     speaking = false;
-    if (mode === "recording") setSignal("Listening", true);
+    if (mode === "recording") setSignal("Listening");
   });
   instance.on("partial", ({ text }) => {
     if (mode === "recording" || mode === "stopping" || mode === "file") {
@@ -224,7 +231,6 @@ function failOperation(error) {
   resetSpeech();
   setModelStatus("Try the input again", "error");
   stopMeter();
-  setSignal("No input");
   if (mode !== "benchmark") {
     partialText = "";
     ui["transcript-state"].textContent = "Interrupted";
@@ -237,12 +243,11 @@ function failOperation(error) {
 async function record() {
   if (mode === "recording") {
     setMode("stopping");
-    setSignal("Finishing recording", true);
+    setSignal("Finishing recording");
     ui["transcript-state"].textContent = "Finishing…";
     try {
       finishTranscript(await speech.stop());
       stopMeter();
-      setSignal("Recording complete");
       setMode("idle");
     } catch (error) {
       failOperation(error);
@@ -257,18 +262,16 @@ async function record() {
   }
   setMode("starting");
   beginTranscript("Starting microphone", "Waiting for audio…");
-  setSignal("Getting ready");
   try {
     speech ??= createSpeech();
-    setSignal("Waiting for microphone");
     await speech.start();
     prepared = true;
     ui.download.hidden = true;
     setModelStatus("Listening on this device", "ready");
     setMode("recording");
     startMeter();
-    setSignal(speaking ? "Speech detected" : "Listening", true);
-    ui["transcript-state"].textContent = "Recording";
+    setSignal(speaking ? "Speech detected" : "Listening");
+    ui["transcript-state"].textContent = "";
   } catch (error) {
     failOperation(error);
   }
@@ -289,41 +292,29 @@ function selectSampleLanguage() {
   resetSpeech();
 }
 
-async function transcribeFile(file, signalLabel) {
+async function transcribeFile(file) {
   if (mode !== "idle") return;
   clearError();
   setMode("file");
   beginTranscript("Transcribing", "Preparing your audio…");
-  setSignal(signalLabel);
   try {
     if (!file) selectSampleLanguage();
     const input = file || await getSample();
     await prepareSpeech();
-    setSignal("Processing audio", true);
     ui["placeholder-text"].textContent = "Listening to the audio file…";
     finishTranscript(await speech.transcribe(input));
-    if (!file) await sampleDuration(input, true).catch(() => undefined);
-    else { samples.fill(0); drawWaveform(); }
-    setSignal("Audio processed");
+    if (!file) samples.set(preview);
+    else samples.fill(0);
+    drawWaveform();
     setMode("idle");
   } catch (error) {
     failOperation(error);
   }
 }
 
-async function sampleDuration(file, draw = false) {
+async function sampleDuration(file) {
   const context = new OfflineAudioContext(1, 1, 16000);
   const audio = await context.decodeAudioData(await file.arrayBuffer());
-  if (draw) {
-    const channel = audio.getChannelData(0);
-    const step = Math.floor(channel.length / samples.length);
-    for (let i = 0; i < samples.length; i++) {
-      let sum = 0;
-      for (let j = i * step; j < (i + 1) * step; j++) sum += channel[j] ** 2;
-      samples[i] = Math.sqrt(sum / step);
-    }
-    drawWaveform();
-  }
   return audio.duration;
 }
 
@@ -395,9 +386,9 @@ ui["open-file"].addEventListener("click", () => ui["audio-file"].click());
 ui["audio-file"].addEventListener("change", () => {
   const [file] = ui["audio-file"].files;
   ui["audio-file"].value = "";
-  if (file) void transcribeFile(file, "Audio file");
+  if (file) void transcribeFile(file);
 });
-ui.sample.addEventListener("click", () => transcribeFile(undefined, "Built-in sample"));
+ui.sample.addEventListener("click", () => transcribeFile());
 ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
@@ -424,7 +415,7 @@ inputPanel.addEventListener("drop", (event) => {
   if (!file) return;
   event.preventDefault();
   inputPanel.classList.remove("is-drop-target");
-  void transcribeFile(file, "Audio file");
+  void transcribeFile(file);
 });
 
 if (location.hostname === "yunikeil.github.io") {

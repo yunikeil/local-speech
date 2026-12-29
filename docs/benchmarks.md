@@ -1,6 +1,6 @@
 # Browser benchmark
 
-The demo's **Run benchmark** button measures one timed call to `transcribe()` on [the 8.27-second English WAV](../examples/sample.wav) after one warm-up pass. Elapsed time includes browser decoding, automatic language detection when selected, inference, and returning the result. Initial downloads and preparation are excluded. The displayed multiplier is audio duration divided by elapsed time.
+The demo's **Benchmark** button measures one timed call to `transcribe()` on [the 8.27-second English WAV](../examples/sample.wav) after one warm-up pass. Elapsed time includes browser decoding, automatic language detection when selected, inference, and returning the result. Initial downloads and preparation are excluded. The displayed multiplier is audio duration divided by elapsed time.
 
 ## Observed locally
 
