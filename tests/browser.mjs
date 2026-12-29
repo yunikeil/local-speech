@@ -429,18 +429,6 @@ try {
       assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
       await page.locator('#model-list li').nth(3).waitFor();
       console.log('Single and bulk deletion preserve settings and normal startup downloads');
-      if (!isolated) {
-        await page.goto(server.url + '/examples/dictation.html');
-        await page.uncheck('#commands');
-        await page.reload();
-        assert(!await page.locator('#commands').isChecked());
-        await page.click('#toggle');
-        await page.waitForFunction(() => document.querySelector('#reply').textContent === 'Listening');
-        await page.waitForFunction(() => document.querySelector('#notes').value.length > 3);
-        await page.click('#toggle');
-        await page.waitForFunction(() => !document.querySelector('#toggle').disabled);
-        assert.match(await page.locator('#notes').inputValue(),/local speech|device|recording/i);
-      }
       assert.deepEqual(errors,[]);
     } finally { await page.close(); server.close(); }
   }

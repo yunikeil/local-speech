@@ -1,6 +1,6 @@
 # Local Speech
 
-**Live speech recognition in the browser, in five lines of TypeScript.** Dictate, transcribe a file or export subtitles. Audio stays on the device. No account, API key, GPU or runtime npm dependencies.
+**Live speech recognition in the browser, in five lines of TypeScript.** Record speech, transcribe a file or export subtitles. Audio stays on the device. No account, API key, GPU or runtime npm dependencies.
 
 ```ts
 import { Speech } from 'local-speech';
@@ -13,7 +13,7 @@ await speech.start(); // Call from a click or tap.
 
 ![Live captions from the sample recording with the network disabled](docs/demo.gif)
 
-[Try the demo locally](#run-the-demo) · [Examples](examples/) · [Performance](docs/benchmarks.md) · [Model sources](THIRD_PARTY.md)
+[Try the demo locally](#run-the-demo) · [Demo source](examples/) · [Performance](docs/benchmarks.md) · [Model sources](THIRD_PARTY.md)
 
 ## Run the demo
 
@@ -25,7 +25,7 @@ npm test
 npm run demo
 ```
 
-Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again. The same server hosts [voice notes and commands](http://127.0.0.1:4173/examples/dictation.html).
+Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again.
 
 On page load, the demo prepares Silero VAD, TinyLID, TinyPar and the speech pack for the browser's language. It never requests microphone access until you click **Record**. For Russian, English or Ukrainian the first download totals 38.1 MiB. Other languages have different pack sizes.
 
@@ -33,7 +33,7 @@ On page load, the demo prepares Silero VAD, TinyLID, TinyPar and the speech pack
 
 In **Auto-detect**, click the percentage (51% by default) to set the minimum confidence for an early live decision. Use the slider or choose 51%, 75% or 85%. Lower values can start recognition sooner but can also select the wrong language. The next recording uses your setting.
 
-The demo remembers your language mode, manual language, confidence threshold, **Second pass**, **Show timestamps** and **Voice commands** in `localStorage`. Audio, transcripts and notes stay out of these preferences. If storage is blocked, the controls still work for the current page.
+The demo remembers your language mode, manual language, confidence threshold, **Second pass** and **Show timestamps** in `localStorage`. Audio and transcripts stay out of these preferences. If storage is blocked, the controls still work for the current page.
 
 The microphone meter displays the incoming waveform, digital level in dB relative to full scale and elapsed time. It starts when audio arrives, even if the model is still loading. **Second pass** is checked in the demo. **Show timestamps** adds a start time to each phrase. Toggle it during or after transcription without running the recognizer again. Copy text and subtitle exports use the final transcript independently of this display setting.
 

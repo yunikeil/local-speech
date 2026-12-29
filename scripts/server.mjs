@@ -26,6 +26,7 @@ export async function serve({port = 0, isolated = true} = {}) {
         await readFile(new URL('..' + path, import.meta.url));
       res.writeHead(200, {'Content-Type':mime[path.split('.').at(-1)], 'Content-Length':data.length, 'Cache-Control':'no-store'}).end(data);
     } catch (error) {
+      if (error.code === 'ENOENT') return res.writeHead(404).end();
       console.error(error.message);
       res.writeHead(502).end('Could not serve ' + path);
     }

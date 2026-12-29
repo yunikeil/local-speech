@@ -1,6 +1,5 @@
-import { readSettings, saveSettings } from "./settings.js";
-
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
+const settingsKey = "local-speech.demo.v1";
 const modelBaseUrl = ["127.0.0.1", "localhost"].includes(location.hostname)
   ? new URL("../models/", import.meta.url).href
   : undefined;
@@ -24,6 +23,27 @@ let settledText = "";
 let partialText = "";
 let settledWords = [];
 let partialWords = [];
+
+function readSettings() {
+  try {
+    return JSON.parse(localStorage.getItem(settingsKey)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(settingsKey, JSON.stringify({
+      language: ui["browser-language"].checked ? "browser" : ui.language.value,
+      threshold: ui["threshold-range"].valueAsNumber,
+      secondPass: ui["second-pass"].checked,
+      timestamps: ui.timestamps.checked
+    }));
+  } catch {
+    // The controls still work if storage is blocked or full.
+  }
+}
 
 function updateConnection() {
   ui.connection.hidden = navigator.onLine;
@@ -245,7 +265,7 @@ function selectLanguage(code, useBrowser = false) {
   if (useBrowser && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   clearError();
   if (mode === "idle") {
-    saveSettings({language: useBrowser ? "browser" : code});
+    saveSettings();
     ui["benchmark-result"].hidden = true;
     if (code === "auto" || code === browserLanguage) preload(code);
   }
@@ -685,7 +705,7 @@ ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
 ui.benchmark.addEventListener("click", benchmark);
 ui["clear-models"].addEventListener("click", () => removeModels());
 function updateThreshold(save = false) {
-  if (save) saveSettings({threshold: ui["threshold-range"].valueAsNumber});
+  if (save) saveSettings();
   const label = ui["threshold-range"].value + "%";
   ui["threshold-label"].textContent = label;
   ui["threshold-value"].value = label;
@@ -703,9 +723,9 @@ ui["threshold-presets"].addEventListener("click", event => {
   ui["threshold-panel"].hidePopover();
   ui.threshold.focus({preventScroll:true});
 });
-ui["second-pass"].addEventListener("change", () => saveSettings({secondPass: ui["second-pass"].checked}));
+ui["second-pass"].addEventListener("change", saveSettings);
 ui.timestamps.addEventListener("change", () => {
-  saveSettings({timestamps: ui.timestamps.checked});
+  saveSettings();
   if (!ui.transcript.hidden) renderTranscript();
 });
 ui["browser-language"].addEventListener("change", () => {
