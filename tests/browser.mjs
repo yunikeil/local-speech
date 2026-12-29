@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { serve } from '../scripts/server.mjs';
+
+const args = [
+  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+  '--use-file-for-fake-audio-capture=' + resolve('examples/sample.wav'),
+  '--autoplay-policy=no-user-gesture-required'
+];
+const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome', args});
+const ru = (await readFile('tests/russian.wav')).toString('base64');
+const errors = [];
+try {
+  console.log('Browser', browser.version());
+  for (const isolated of [false, true]) {
+    const server = await serve({isolated});
+    const page = await browser.newPage();
+    try {
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('console', m => { if (m.type() === 'warning') console.warn(m.text()); });
+      const requests = [];
+      page.on('request', r => requests.push([r.method(),r.url()]));
+      await page.goto(server.url);
+      await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert(!requests.some(([,url]) => url.includes('/models/')));
+      const result = await page.evaluate(async russian => {
+        const {Speech} = await import('/dist/index.js');
+        const options = {language:'auto', modelBaseUrl:'/models', threads:3};
+        const file = await (await fetch('/examples/sample.wav')).blob();
+        Object.assign(window, {Speech, options, file});
+        const s = new Speech(options);
+        const progress = [];
+        s.on('progress', p => { if (p.percent === 100) progress.push(p.file); });
+        await Promise.all([s.prepare(),s.prepare()]);
+        const t = await s.transcribe(file);
+        const other = await s.transcribe(new Blob([Uint8Array.from(atob(russian), c => c.charCodeAt(0))]));
+        const start = performance.now();
+        const repeated = await s.transcribe(file);
+        const ms = performance.now() - start;
+        const info = {threads:s.threads, text:t.text, language:t.language, words:t.words.length,
+          ru:other.text, ruCode:other.language, vtt:t.toVTT(), srt:t.toSRT(), repeated:repeated.text, ms, progress};
+        s.dispose();
+        return info;
+      }, ru);
+      console.log('File',result.threads, result.text,result.ru, Math.round(result.ms),'ms warm');
+      assert.equal(result.threads, isolated ? 3 : 1);
+      assert.match(result.text,/local speech/i);
+      assert.equal(result.language,'en');
+      assert.match(result.ru,/русской речи/i);
+      assert.equal(result.ruCode,'ru');
+      assert.equal(result.repeated, result.text);
+      assert.match(result.vtt,/^WEBVTT[\s\S]*--> /);
+      assert.match(result.srt,/00:00:\d\d,\d{3} --> /);
+      assert.equal(new Set(result.progress).size,3);
+      assert(requests.every(([method, url]) => method === 'GET' && (url.startsWith(server.url + '/') || url.startsWith('blob:'))));
+      await page.context().setOffline(true);
+      const cached = await page.evaluate(async () => {
+        const s = new Speech(options);
+        const files = new Set();
+        s.on('progress', p => { if (p.cached) files.add(p.file); });
+        const transcript = await s.transcribe(file);
+        s.dispose();
+        return {count:files.size,text:transcript.text};
+      });
+      assert.deepEqual(cached, {count:3, text:result.text});
+      console.log('Offline cache OK');
+      if (!isolated) {
+        const api = await page.evaluate(async () => {
+          const instance = new Speech({...options,language:'en'});
+          const badFile = await instance.transcribe(new Blob(['bad file'])).catch(e => e.code);
+          const pending = instance.prepare().catch(e => e.code);
+          instance.dispose();
+          const staticResult = await Speech.transcribe(file, {...options,language:'en'});
+          const denied = new Speech(options);
+          const media = navigator.mediaDevices, get = media.getUserMedia;
+          media.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+          try {
+            const permission = await denied.start().catch(e => e.code);
+            return {badFile, disposed:await pending, text:staticResult.text, permission};
+          } finally {
+            denied.dispose();
+            media.getUserMedia = get;
+          }
+        });
+        assert.deepEqual(api,{badFile:'DECODE', disposed:'DISPOSED', text:result.text, permission:'PERMISSION'});
+      }
+      await page.context().setOffline(false);
+      if (isolated) {
+        const live = await page.evaluate(async () => {
+          const s = new Speech(options);
+          await s.prepare();
+          const log = {partial:0, result:0, speechstart:0, speechend:0};
+          for (const key of Object.keys(log)) s.on(key, () => log[key]++);
+          const context = new AudioContext({sampleRate:48000});
+          const source = context.createBufferSource();
+          source.buffer = await context.decodeAudioData(await file.arrayBuffer());
+          const dest = context.createMediaStreamDestination();
+          source.connect(dest);
+          await s.start(dest.stream);
+          const busy = await s.transcribe(file).catch(e => e.code);
+          const done = new Promise(resolve => source.onended = resolve);
+          source.start();
+          await done;
+          await new Promise(resolve => setTimeout(resolve,200));
+          const [a,b] = await Promise.all([s.stop(),s.stop()]);
+          const track = dest.stream.getAudioTracks()[0];
+          const preserved = track.readyState;
+          track.stop();
+          await context.close();
+          s.dispose();
+          return {text:a.text,language:a.language,same:a===b,busy,preserved,log};
+        });
+        console.log('MediaStream',live);
+        assert.equal(live.preserved,'live');
+        assert.equal(live.busy,'BUSY');
+        assert.equal(live.language,'en');
+        assert(live.same && Object.values(live.log).every(n => n > 0));
+        assert.equal(live.log.speechstart, live.log.result);
+        assert.equal(live.log.speechend, live.log.result);
+        assert.match(live.text,/talking/i);
+      } else {
+        const mic = await page.evaluate(async () => {
+          const s = new Speech({...options,language:'en'});
+          let track;
+          const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia = async constraints => {
+            const stream = await original(constraints);
+            track = stream.getAudioTracks()[0];
+            return stream;
+          };
+          try {
+            await s.start();
+            await new Promise(resolve => setTimeout(resolve,4500));
+            const transcript = await s.stop();
+            return {text:transcript.text, track:track.readyState};
+          } finally {
+            s.dispose();
+            navigator.mediaDevices.getUserMedia = original;
+          }
+        });
+        console.log('Test microphone',mic);
+        assert.equal(mic.track,'ended');
+        assert.match(mic.text,/local speech|recording|device/i);
+      }
+      await page.click('#sample');
+      await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert.match(await page.locator('#transcript-text').innerText(),/local speech/i);
+      for (const format of ['srt','vtt']) {
+        const event = page.waitForEvent('download');
+        await page.click('#' + format);
+        const download = await event;
+        assert.equal(download.suggestedFilename(), 'transcript.' + format);
+        assert.match(await readFile(await download.path(), 'utf8'), /local speech/i);
+      }
+      await page.click('#benchmark');
+      await page.waitForFunction(() => !document.querySelector('#benchmark').disabled);
+      console.log('Demo',await page.locator('#benchmark-result').innerText());
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({width,height:820});
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      if (!isolated) {
+        await page.goto(server.url + '/examples/dictation.html');
+        await page.click('#toggle');
+        await page.waitForFunction(() => document.querySelector('#reply').textContent === 'Listening');
+        await page.waitForFunction(() => document.querySelector('#notes').value.length > 3);
+        await page.click('#toggle');
+        await page.waitForFunction(() => !document.querySelector('#toggle').disabled);
+        assert.match(await page.locator('#notes').inputValue(),/local speech|device|recording/i);
+      }
+      assert.deepEqual(errors,[]);
+    } finally { await page.close(); server.close(); }
+  }
+} finally { await browser.close(); }
