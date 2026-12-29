@@ -1,10 +1,10 @@
 # Local Speech
 
-Offline speech recognition for the browser. Transcribe files, stream live captions and export subtitles in TypeScript or JavaScript.
-
-Audio stays on the device. The browser downloads and caches models from Hugging Face on first use. No API keys or runtime npm dependencies.
+Offline speech recognition for the browser. Stream live captions or transcribe files with custom vocabulary and word-level timestamps.
 
 [Live demo](https://yunikeil.github.io/local-speech/) · [API reference](https://github.com/yunikeil/local-speech/blob/main/docs/api.md) · [HTML examples](https://github.com/yunikeil/local-speech/blob/main/docs/api.md#plain-html)
+
+<a href="https://yunikeil.github.io/local-speech/"><img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Try the live demo with language detection, custom vocabulary, a second pass and timestamped captions"></a>
 
 ## Install
 
@@ -12,14 +12,20 @@ Audio stays on the device. The browser downloads and caches models from Hugging 
 npm install @localruntime/speech
 ```
 
+Works with TypeScript and JavaScript. No API keys or runtime npm dependencies.
+
+The browser downloads and caches models from Hugging Face on first use. Audio stays on your device.
+
 ## Transcribe a file
 
-Pass a `File` or `Blob`. Local Speech detects the language automatically.
+Pass a `File` or `Blob`. Local Speech detects the language automatically. Use `vocabulary` to help it recognize names and technical terms.
 
 ```ts
 import { Speech } from '@localruntime/speech';
 
-const result = await Speech.transcribe(file);
+const result = await Speech.transcribe(file, {
+  vocabulary: ['TinyASR', 'WebAssembly']
+});
 
 console.log(result.text);
 console.log(result.words); // Word timestamps in seconds
@@ -45,8 +51,6 @@ await speech.start();
 Use `await speech.start(stream)` for an existing `MediaStream`. `await speech.stop()` returns the full transcript. Call `speech.dispose()` when you're done.
 
 ## Local demo
-
-<a href="https://yunikeil.github.io/local-speech/"><img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Try the live demo with language detection, custom vocabulary, a second pass and timestamped captions"></a>
 
 Run these commands from the repository root with Node.js 24.
 
