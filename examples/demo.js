@@ -101,10 +101,19 @@ function drawWaveform() {
   if (!waveContext) return;
   const { width, height } = ui.waveform;
   waveContext.clearRect(0, 0, width, height);
-  const count = Math.max(1, Math.min(samples.length, Math.floor(width / (3.4 * devicePixelRatio))));
+  const count = Math.max(1, Math.min(samples.length, Math.floor(width / (4 * devicePixelRatio))));
   const step = width / count;
-  const bar = Math.max(1, Math.round(step * .48));
   waveContext.fillStyle = "black";
+  // At rest, show a row of evenly spaced ticks instead of simulated audio.
+  if (!samples.some(Boolean)) {
+    const ticks = Math.max(10, Math.round(count / 10) * 10);
+    for (let i = 0; i <= ticks; i++) {
+      const h = Math.round((i % 10 === 0 ? 18 : i % 5 === 0 ? 10 : 4) * devicePixelRatio);
+      waveContext.fillRect(Math.round(i * (width - 1) / ticks), Math.round((height - h) / 2), 1, h);
+    }
+    return;
+  }
+  const bar = Math.max(1, Math.round(step * .48));
   for (let i = 0; i < count; i++) {
     const first = Math.floor(i * samples.length / count);
     const last = Math.floor((i + 1) * samples.length / count);
@@ -757,7 +766,9 @@ inputPanel.addEventListener("drop", (event) => {
 });
 
 if (location.hostname === "yunikeil.github.io") {
-  document.querySelector(".source-link").href = "https://github.com/yunikeil/local-speech";
+  const source = document.querySelector(".source-link");
+  source.href = "https://github.com/yunikeil/local-speech";
+  source.textContent = "GitHub ↗";
 }
 window.addEventListener("online", updateConnection);
 window.addEventListener("offline", updateConnection);

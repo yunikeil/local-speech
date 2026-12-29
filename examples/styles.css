@@ -17,7 +17,8 @@
 ::selection { color: white; background: black; }
 :root {
   font: 16px/1.5 Inter, "Helvetica Neue", Arial, sans-serif;
-  letter-spacing: -.025em;
+  letter-spacing: -.012em;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   color: black;
   background: white;
   accent-color: black;
@@ -55,15 +56,34 @@ svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; s
   margin: 0 auto;
   padding: clamp(40px, 11svh, 120px) 0 36px;
   text-align: left;
+  font-size: 15px;
 }
 .summary, #model-list li { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.workspace h1 { font-size: 34px; font-weight: 610; line-height: 1.07; letter-spacing: -.05em; word-spacing: .045em; }
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(28px, 8vw, 36px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -.048em;
+}
+h1 svg { width: 1em; height: 1em; stroke-width: 3.5; }
+h1 span {
+  border: 1px solid;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: 500 11px/1.2 Inter, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
 .language-settings { display: flex; align-items: center; gap: 0 24px; flex-wrap: wrap; margin-top: 16px; }
-#language, #browser-option { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; }
+#language, #browser-option { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .workspace label { display: flex; align-items: center; cursor: pointer; gap: 8px; min-height: 44px; }
-.workspace input[type=checkbox] { width: 15px; height: 15px; margin: 0; cursor: inherit; }
+.workspace input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: inherit; }
 .workspace label:has(:disabled) { cursor: default; }
-.preferences { display: flex; flex-wrap: wrap; column-gap: 24px; font-size: 14px; margin-top: 6px; }
+.preferences { display: flex; flex-wrap: wrap; column-gap: 24px; margin-top: 6px; }
+#language { font-weight: 570; }
 #language svg { width: 15px; }
 #language:disabled svg { display: none; }
 .language-choice { display: flex; align-items: center; gap: 12px; }
@@ -87,7 +107,7 @@ svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; s
 #threshold-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: black; border: 0; }
 #threshold-range:focus-visible::-webkit-slider-thumb { outline: 1px solid; outline-offset: 3px; }
 #threshold-range:focus-visible::-moz-range-thumb { outline: 1px solid; outline-offset: 3px; }
-#threshold-presets { display: flex; gap: 8px; padding: 10px 16px 16px; }
+#threshold-presets { display: flex; gap: 8px; padding: 8px 16px 12px; }
 #threshold-presets button {
   border: 1px solid black;
   border-radius: 4px;
@@ -100,28 +120,25 @@ svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; s
 #threshold-presets button[aria-pressed="true"] { color: white; background: black; }
 #threshold-presets button:focus-visible { outline-offset: 2px; }
 .actions, .exports, nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.workspace .actions { justify-content: flex-start; gap: 28px; margin-top: 14px; font-size: 15px; }
-.actions button { min-height: 44px; white-space: nowrap; }
-.meter { margin: 12px 0 24px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.actions { justify-content: flex-start; gap: 16px; margin-top: 20px; }
+.meter { margin: 16px 0 24px; font-size: 14px; }
 .meter-label { display: flex; gap: 18px; align-items: baseline; margin-top: 6px; }
 #level { margin-left: auto; }
-canvas { display: block; width: 100%; height: 64px; }
+canvas { display: block; width: 100%; height: 72px; }
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
-  min-height: 48px;
-  padding: 0 22px;
-  border: 1px solid black;
-  border-radius: 6px;
-  font-size: 15px;
-  font-weight: 540;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-weight: 530;
   white-space: nowrap;
 }
 .primary, .button:enabled:hover { color: white; background: black; }
 .primary:enabled:hover { color: black; background: white; }
-#record { padding: 0 20px; border-radius: 5px; }
+#record { padding-inline: 24px; border: 1px solid black; }
 #record::before { content: ""; height: 9px; width: 9px; border-radius: 50%; background: currentColor; }
 #record[data-recording]::before { border-radius: 0; }
 .actions:has(#record[data-recording]) #open-file, .actions:has(#record[data-recording]) #sample { display: none; }
@@ -157,17 +174,18 @@ canvas { display: block; width: 100%; height: 64px; }
 [role=option].active { color: white; background: black; }
 [role=option] small { font-size: 12px; letter-spacing: 0; }
 #no-match { padding: 18px; text-align: center; }
-#storage { margin-top: 30px; font-size: 14px; font-variant-numeric: tabular-nums; }
+#storage { margin-top: 30px; }
 .summary { border-bottom: 1px solid; padding-bottom: 10px; font-weight: 570; }
-#model-title { font: inherit; margin: 0; }
+#model-title { font-size: 17px; font-weight: 610; letter-spacing: -.035em; margin: 0; }
 #model-list { list-style: none; margin: 10px 0 0; padding: 0; }
-#model-list li { gap: 10px; }
+#model-list li { gap: 14px; min-height: 38px; }
 .model-name { margin-right: auto; overflow-wrap: anywhere; }
-.model-size, #model-total { white-space: nowrap; }
-#model-list button { display: grid; place-items: center; flex: none; width: 34px; height: 34px; }
+#level, #record-time, .model-size, #model-total, .timed time { font: 14px/1.4 var(--mono); letter-spacing: 0; white-space: nowrap; }
+#model-total { font-weight: 600; }
+#model-list button { display: grid; place-items: center; flex: none; width: 32px; height: 34px; border-radius: 50%; }
 #model-list svg { width: 16px; height: 16px; }
 #model-list button:enabled:hover { background: black; color: white; }
-#clear-models { display: block; min-height: 36px; margin: 4px 0 0 auto; }
+#clear-models { font-size: 13px; font-weight: 500; display: block; min-height: 36px; margin: 4px 0 0 auto; }
 #storage button:disabled { opacity: .4; }
 .is-drop-target { outline: 1px dashed black; outline-offset: 6px; }
 #error, #warning, #download, #benchmark-result, #connection { font-size: 14px; margin: 12px 0; overflow-wrap: anywhere; }
@@ -186,7 +204,7 @@ progress::-moz-progress-bar { background: black; }
 }
 #transcript-content p { white-space: pre-wrap; }
 .timed { display: flex; gap: 14px; align-items: baseline; direction: ltr; }
-.timed time { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.timed time { flex: none; }
 .timed.paragraph { margin-top: 1em; }
 #partial-text { text-decoration: underline dotted; text-underline-offset: .25em; }
 #transcript-state { margin-right: auto; overflow-wrap: anywhere; }
@@ -194,14 +212,16 @@ progress::-moz-progress-bar { background: black; }
 .exports button, nav > * { white-space: nowrap; line-height: 44px; }
 .exports button:disabled { display: none; }
 footer { margin-top: auto; padding: 0 12px 30px; }
-nav { font-size: 13px; gap: 24px; font-weight: 450; }
+nav { font-size: 13px; gap: 24px; font-weight: 500; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 540px) {
-  .workspace { padding-top: 7svh; }
+  .workspace { padding-top: 7svh; font-size: 14px; }
   .language-settings { margin-top: 8px; column-gap: 18px; }
-  .workspace .actions { gap: clamp(14px, 5vw, 24px); font-size: 14px; }
-  #record { padding-inline: 14px; font-size: 14px; }
+  .actions { gap: 10px; }
+  .button { padding-inline: 6px; gap: 6px; }
+  #record { padding-inline: 12px; }
+  .button svg { width: 16px; }
   #picker { inset-inline: max(12px, (100% - 360px) / 2) auto; }
   #storage { margin-top: 20px; }
   .preferences { column-gap: 16px; }
@@ -211,11 +231,12 @@ nav { font-size: 13px; gap: 24px; font-weight: 450; }
 @media (max-width: 360px) {
   .language-settings { column-gap: 10px; }
   .language-choice { gap: 6px; }
-  #language, #browser-option { font-size: 13px; }
+  .workspace { font-size: 13px; }
   .workspace, #threshold-panel { width: calc(100% - 32px); }
+  .button svg { display: none; }
   #record { padding-inline: 10px; }
-  .workspace .actions { gap: 14px; }
-  .preferences { font-size: 13px; }
+  #model-list li { gap: 8px; }
+  .model-size { font-size: 13px; }
   .meter-label { gap: 10px; }
 }
 @media (max-height: 650px) {

@@ -35,6 +35,8 @@ try {
       const startupFiles = isolated ? ['en-ru-uk.tzf.gz', ...detectors] : detectors;
       const started = startupFiles.map(file => context.waitForEvent('request', r => r.url().endsWith('/' + file)));
       await page.goto(server.url);
+      assert.equal(await page.title(), 'Local Speech Demo');
+      assert(await page.getByRole('heading', {name: /^Local Speech Demo$/i}).isVisible());
       await Promise.all(started);
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert.deepEqual(models(), startupFiles);

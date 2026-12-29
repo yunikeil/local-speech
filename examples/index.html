@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Transcribe speech in your browser. Record a microphone or open an audio file.">
-  <title>Local Speech</title>
+  <title>Local Speech Demo</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="./inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
@@ -13,7 +13,12 @@
 <body>
   <main class="workspace" id="input-panel">
     <header>
-      <h1>Local Speech</h1>
+      <h1>
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <path d="M3 15v6m6-12v18m6-24v30m6-21v12m6-17v22m6-15v8"/>
+        </svg>
+        Local Speech <span>Demo</span>
+      </h1>
     </header>
     <div class="language-settings">
       <div class="language-choice">
@@ -59,8 +64,16 @@
       <button id="record" class="button primary" disabled>
         <span id="record-text">Record</span>
       </button>
-      <button id="open-file" disabled>Open file</button>
-      <button id="sample" aria-label="Try the built-in English sample" disabled>Try sample</button>
+      <button id="open-file" class="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l2.5-8h17L20 19H3Z"/>
+        </svg>
+        Open file
+      </button>
+      <button id="sample" class="button" aria-label="Try the built-in English sample" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>
+        Try sample
+      </button>
       <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm,.opus" hidden>
     </div>
     <div class="preferences">
@@ -132,7 +145,7 @@
     <p id="benchmark-result" role="status" hidden></p>
     <nav aria-label="More">
       <button id="benchmark" title="Time the sample on this device" disabled>Benchmark</button>
-      <a class="source-link" href="./demo.js">Source ↗</a>
+      <a class="source-link" href="./demo.js">Demo source ↗</a>
     </nav>
     <p id="connection" role="status" hidden>Offline</p>
   </footer>
