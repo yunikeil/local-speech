@@ -94,7 +94,7 @@ npm pack
 In your application, install the resulting archive. Adjust the path to match your checkout.
 
 ```sh
-npm install ../local-speech/localruntime-speech-0.1.0.tgz
+npm install ../local-speech/localruntime-speech-0.1.1.tgz
 ```
 
 For plain HTML, copy `dist/index.js` into your site and import it directly. The ES module includes the worker, audio worklet and WebAssembly builds. Importing it does not download any models.
