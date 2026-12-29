@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/server.mjs';
+import { revision, upstream } from '../src/catalog.ts';
+import manifest from '../src/manifest.json' with {type:'json'};
 
 const args = [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
@@ -10,6 +12,13 @@ const args = [
   '--autoplay-policy=no-user-gesture-required'
 ];
 const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome', args});
+
+// Keep CI deterministic while exercising the SDK's real Hub URLs and cache keys.
+function serveFixture(route) {
+  const file = route.request().url().slice(upstream.length);
+  assert(Object.hasOwn(manifest, file));
+  return route.fulfill({path:'models/' + file, headers:{'Access-Control-Allow-Origin':'*'}});
+}
 
 function assertProgress(events) {
   assert.equal(events[0].percent, 0);
@@ -25,6 +34,7 @@ function assertProgress(events) {
 async function checkDetection(server) {
   const page = await browser.newPage();
   const downloads = [];
+  await page.context().route(upstream + '*', serveFixture);
   page.context().on('request', r => {
     if (r.url().includes('/models/')) downloads.push(r.url().split('/').at(-1));
   });
@@ -33,7 +43,7 @@ async function checkDetection(server) {
     await page.goto(server.url + '/detect-test');
     const detection = await page.evaluate(async () => {
       const {Speech} = await import('/dist/index.js');
-      const options = {language:['ru','en','en'], languageMode:'accurate', modelBaseUrl:'/models/'};
+      const options = {language:['ru','en','en'], languageMode:'accurate'};
       const sample = await (await fetch('/examples/sample.wav')).blob();
       const bytes = new Uint8Array(await sample.arrayBuffer());
       const header = new DataView(bytes.buffer);
@@ -90,9 +100,9 @@ try {
       const detectors = ['silero_vad.onnx.gz', 'tinylid.bin.gz', 'tinypar.tpar.gz'];
       const preload = Promise.withResolvers();
       const pack = Promise.withResolvers();
-      await context.route('**/models/**', async route => {
+      await context.route(upstream + '*', async route => {
         await (route.request().url().endsWith('.tzf.gz') ? pack.promise : preload.promise);
-        await route.continue();
+        await serveFixture(route);
       });
       const startupFiles = isolated ? ['en-ru-uk.tzf.gz', ...detectors] : detectors;
       const started = startupFiles.map(file => context.waitForEvent('request', r => r.url().endsWith('/' + file)));
@@ -199,10 +209,11 @@ try {
       assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
       assert.match(await page.locator('#transcript-text').innerText(), /LocalSpeech/);
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
-      await context.unroute('**/models/**');
+      assert(requests.filter(([,url]) => url.includes('/models/')).every(([,url]) => url.startsWith(upstream)));
+      assert.equal((await context.request.get(server.url + '/models/tinylid.bin.gz')).status(), 404);
       const inventory = await page.evaluate(async () => {
         const {models} = await import('/dist/index.js');
-        return [await models.list({modelBaseUrl:'/models'}), await models.list({modelBaseUrl:'/elsewhere/'})];
+        return [await models.list(), await models.list({modelBaseUrl:'/elsewhere/'})];
       });
       assert.equal(inventory[0].filter(m => m.cached).length, 4);
       assert.deepEqual(inventory[0].find(m => m.file === 'en-ru-uk.tzf.gz'),
@@ -234,7 +245,7 @@ try {
       }
       const result = await page.evaluate(async russian => {
         const {Speech} = await import('/dist/index.js');
-        const options = {language:'auto', modelBaseUrl:'/models', threads:3};
+        const options = {language:'auto', threads:3};
         const file = await (await fetch('/examples/sample.wav')).blob();
         Object.assign(window, {Speech, options, file});
         const s = new Speech(options);
@@ -265,7 +276,8 @@ try {
       assert.match(result.vtt,/^WEBVTT[\s\S]*--> /);
       assert.match(result.srt,/00:00:\d\d,\d{3} --> /);
       assert.equal(new Set(result.progress).size,4);
-      assert(requests.every(([method, url]) => method === 'GET' && (url.startsWith(server.url + '/') || url.startsWith('blob:'))));
+      assert(requests.every(([method, url]) => method === 'GET' &&
+        (url.startsWith(server.url + '/') || url.startsWith('blob:') || url.startsWith(upstream))));
       await page.context().setOffline(true);
       const cached = await page.evaluate(async () => {
         const s = new Speech(options);
@@ -498,7 +510,7 @@ try {
       assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), settingsBeforeDelete);
       assert.deepEqual(await page.evaluate(async () => {
         const {models} = await import('/dist/index.js');
-        const saved = (await models.list({modelBaseUrl:'/models'})).filter(m => m.cached);
+        const saved = (await models.list()).filter(m => m.cached);
         return Promise.all([saved, (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
           (await caches.match('/models/other.txt')).text()]);
       }), [[], 'other directory', 'unrelated']);
@@ -509,22 +521,22 @@ try {
       assert.equal(page.workers().length, 0);
       const state = await page.evaluate(async () => {
         const {models} = await import('/dist/index.js');
-        const options = {modelBaseUrl:'/models/'};
         const batch = ['en','ru','uk','en-ru-uk','tinypar'];
-        const missing = async () => (await models.list(options))
+        const missing = async () => (await models.list())
           .filter(m => !m.cached && (batch.includes(m.id) || m.languages.some(code => batch.includes(code))))
           .reduce((sum, m) => sum + m.size, 0);
         const size = await missing();
         const progress = [];
-        await models.download(batch, {...options, onProgress: p => progress.push(p)});
-        const russian = (await models.list(options)).find(m => m.languages.includes('ru'));
+        await models.download(batch, {onProgress: p => progress.push(p)});
+        const russian = (await models.list()).find(m => m.languages.includes('ru'));
         return {size, progress, ready:russian.cached, remaining:await missing()};
       });
       assert.equal(state.size, isolated ? 0 : 33400935);
       assert.equal(state.remaining, 0);
       assert(state.ready);
       assert.equal(state.progress.at(-1).percent, 100);
-      assert.equal(state.progress.at(-1).total, 33400935 + 714848);
+      const tinypar = manifest['tinypar.tpar.gz'];
+      assert.equal(state.progress.at(-1).total, 33400935 + tinypar.size);
       assert.equal(state.progress.at(-1).cached, true);
       assert(state.progress.every((p,i) => !i || p.percent >= state.progress[i-1].percent));
       assert.equal(models().length - beforeReload, 4);
@@ -539,13 +551,16 @@ try {
       assert.equal(models().length - beforeReload, 4, 'Recognition reuses the downloaded files');
       console.log('Single and bulk deletion preserve settings and normal startup downloads');
       if (!isolated) {
-        const checks = await page.evaluate(async () => {
+        await context.route(server.url + '/custom-models/tinypar.tpar.gz',
+          route => route.fulfill({path:'models/tinypar.tpar.gz'}));
+        const checks = await page.evaluate(async ({size, sha256}) => {
           const {models} = await import('/dist/index.js');
-          const options = {modelBaseUrl:'/models/'};
+          const options = {modelBaseUrl:'/custom-models/'};
           const store = await caches.open((await caches.keys()).find(key => key.startsWith('local-speech-')));
-          await store.put('/models/tinypar.tpar.gz', new Response('broken'));
+          const key = '/custom-models/tinypar.tpar.gz?sha256=' + sha256;
+          await store.put(key, new Response(new Uint8Array(size)));
           await models.download('tinypar', options);
-          const repaired = (await (await store.match('/models/tinypar.tpar.gz')).blob()).size;
+          const repaired = new Uint8Array(await (await store.match(key)).arrayBuffer())[0] === 0x1f;
           await models.remove(['en','uk','tinypar'], options);
           const shared = (await models.list(options)).find(m => m.languages.includes('ru')).cached;
           const put = Cache.prototype.put;
@@ -557,9 +572,37 @@ try {
           } finally {
             Cache.prototype.put = put;
           }
-        });
-        assert.deepEqual(checks, {repaired:714848, shared:false, error:'MODEL', saved:false});
+        }, tinypar);
+        assert.deepEqual(checks, {repaired:true, shared:false, error:'MODEL', saved:false});
         console.log('Corrupt cache recovery, shared removal and failed cache writes OK');
+
+        const downloads = [];
+        await context.route('https://huggingface.co/**', route => {
+          downloads.push(route.request().url());
+          return route.fulfill({path:'models/tinypar.tpar.gz', headers:{'Access-Control-Allow-Origin':'*'}});
+        });
+        const versions = await page.evaluate(async ({sha256}) => {
+          const {models} = await import('/dist/index.js');
+          await models.clear();
+          await models.download('tinypar');
+          const store = await caches.open('local-speech-models-v1');
+          const key = (await store.keys()).find(r => r.url.startsWith('https://huggingface.co/')).url;
+          const old = key.replace(sha256, '0'.repeat(64));
+          await store.put(old, await store.match(key));
+          await store.delete(key);
+          const stale = (await models.list()).find(m => m.id === 'tinypar').cached;
+          await models.download('tinypar');
+          await models.download('tinypar');
+          const both = !!(await store.match(key)) && !!(await store.match(old));
+          await models.clear();
+          return {key, stale, both, cleared:!(await store.match(old)) && !(await store.match(key))};
+        }, tinypar);
+        assert.match(revision, /^[a-f0-9]{40}$/);
+        assert.deepEqual(downloads, Array(2).fill(upstream + 'tinypar.tpar.gz'));
+        assert(!versions.key.includes(revision));
+        assert(versions.key.endsWith('?sha256=' + tinypar.sha256));
+        assert(!versions.stale && versions.both && versions.cleared);
+        console.log('Pinned Hub downloads, per-file hashes and cleanup across revisions OK');
       }
       assert.deepEqual(errors,[]);
     } finally { await page.close(); server.close(); }

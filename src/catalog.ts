@@ -1,6 +1,7 @@
 // TinyASR model files and the exact writing-system codes accepted by the engine.
-export const revision = 'c2e03f26442ab2e4b9e14c3919a85eede2f86d84';
-export const upstream = 'https://raw.githubusercontent.com/dkaraush/tinyasr/' + revision + '/models/';
+export const repository = 'https://huggingface.co/TelegramMessenger/TinyASR/';
+export const revision = '444b8ff30da9237f4b0e9532bf483d158dde40cb';
+export const upstream = repository + 'resolve/' + revision + '/models/';
 export const catalog: Record<string, [file: string, label: string]> = {
   'en': ["en-ru-uk.tzf.gz","English"],
   'ru': ["en-ru-uk.tzf.gz","Russian"],

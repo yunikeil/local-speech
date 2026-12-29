@@ -2,7 +2,7 @@
 
 ## TinyASR
 
-The WebAssembly files in `wasm/` are unmodified builds of [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/web) at revision `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`. The worker pool in `wasm/threads.js` adapts its web demo to a module with a shared detector and recognition instance. The language catalog and model manifest follow that revision. The engine and the TinyASR models use [Apache-2.0](LICENSE). The models are fetched separately from the npm package. The upstream [README](https://github.com/dkaraush/tinyasr/blob/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/README.md#license) includes training data attribution and credits kotib.ai for collaboration on the Uzbek model.
+The WebAssembly files in `wasm/` are unmodified builds of [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/web) at revision `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`. The worker pool in `wasm/threads.js` adapts its web demo to a module with a shared detector and recognition instance. The language catalog follows that revision. Compressed models and their SHA-256 hashes come from the official [TelegramMessenger/TinyASR snapshot](https://huggingface.co/TelegramMessenger/TinyASR/tree/444b8ff30da9237f4b0e9532bf483d158dde40cb/models) on Hugging Face. The engine and the TinyASR models use [Apache-2.0](LICENSE). The models are fetched separately from the npm package. The upstream [README](https://github.com/dkaraush/tinyasr/blob/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/README.md#license) includes training data attribution and credits kotib.ai for collaboration on the Uzbek model.
 
 ## Test recordings
 

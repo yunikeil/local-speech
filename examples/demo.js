@@ -1,8 +1,5 @@
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
 const settingsKey = "local-speech.demo.v1";
-const modelOptions = ["127.0.0.1", "localhost"].includes(location.hostname)
-  ? {modelBaseUrl: "../models/"}
-  : {};
 const preload = new AbortController();
 const sampleUrl = new URL("./sample.wav", import.meta.url);
 const samples = new Float32Array(112);
@@ -421,10 +418,10 @@ async function removeModels(id, name) {
   clearError();
   resetSpeech();
   try {
-    if (id) await models.remove(id, modelOptions);
+    if (id) await models.remove(id);
     else {
       preload.abort();
-      await models.clear(modelOptions);
+      await models.clear();
     }
   } catch (error) {
     showError(error);
@@ -458,7 +455,7 @@ async function updateModels() {
   const total = ui["model-total"];
   const message = ui["model-message"];
   try {
-    const saved = (await models.list(modelOptions)).filter(model => model.cached);
+    const saved = (await models.list()).filter(model => model.cached);
     if (check !== storageCheck) return saved;
     list.replaceChildren(...saved.map(modelRow));
     total.textContent = bytesLabel(saved.reduce((n, m) => n + m.size, 0));
@@ -504,7 +501,7 @@ function sessionFor(code) {
   speechLanguage = code;
   const language = code === "auto" && languageFilter.size ? [...languageFilter] : code;
   const vocabulary = ui.vocabulary.value.split(/[,\n]/);
-  const instance = new Speech({language, vocabulary, ...recognitionOptions(), ...modelOptions});
+  const instance = new Speech({language, vocabulary, ...recognitionOptions()});
   instance.on("progress", progress => showProgress(instance, progress));
   instance.on("transcribing", ({percent, position, duration}) => {
     if (mode !== "file" && mode !== "stopping") return;
@@ -578,7 +575,7 @@ async function preloadModels() {
   if (browserLanguage) ids.push(browserLanguage);
   for (const id of ids) {
     if (saved.some(model => model.id === id || model.languages.includes(id))) continue;
-    models.download(id, {...modelOptions, signal: preload.signal}).then(updateModels, error => {
+    models.download(id, {signal: preload.signal}).then(updateModels, error => {
       // Recognition can still load missing models without persistent storage.
       if (error.code === "UNSUPPORTED") ui["model-message"].textContent = "Browser storage is unavailable.";
     });
@@ -682,7 +679,6 @@ async function detectLanguage(file) {
   result.scrollIntoView({block:"nearest"});
   try {
     const detection = await Speech.detectLanguage(file, {
-      ...modelOptions,
       languageMode: ui["language-mode"].value,
       language: languageFilter.size ? [...languageFilter] : undefined
     });

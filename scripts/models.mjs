@@ -7,13 +7,14 @@ import { pathToFileURL } from 'node:url';
 export async function download(file) {
   if (!Object.hasOwn(manifest, file)) throw new Error('Unknown file');
   const target = new URL('../models/' + file, import.meta.url);
-  const hash = data => createHash('sha1').update('blob ' + data.length + '\0').update(data).digest('hex');
+  const {size, sha256} = manifest[file];
+  const valid = data => data.length === size && createHash('sha256').update(data).digest('hex') === sha256;
   const local = await readFile(target).catch(() => undefined);
-  if (local && hash(local) === manifest[file].sha) return local;
+  if (local && valid(local)) return local;
   const response = await fetch(upstream + file);
   if (!response.ok) throw new Error(file + ' HTTP ' + response.status);
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (hash(bytes) !== manifest[file].sha) throw new Error('Unexpected Git blob ID for ' + file);
+  if (!valid(bytes)) throw new Error('Unexpected size or SHA-256 for ' + file);
   await mkdir(new URL('.', target), {recursive:true});
   await writeFile(target, bytes);
   return bytes;

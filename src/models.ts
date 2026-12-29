@@ -1,8 +1,15 @@
 import manifest from './manifest.json';
-import { catalog, resolveLanguage, revision, upstream } from './catalog.js';
+import { catalog, repository, resolveLanguage, upstream } from './catalog.js';
 import { SpeechError, type Progress } from './types.js';
 
-const cacheName = 'local-speech-' + revision;
+const cacheName = 'local-speech-models-v1';
+
+// Only the download URL includes the Hub commit. Custom directories stay isolated.
+function cacheKey(file: string, base: string): string {
+  const url = new URL(file, base === upstream ? repository + 'models/' : base);
+  url.searchParams.set('sha256', manifest[file as keyof typeof manifest].sha256);
+  return url.href;
+}
 
 export function modelDirectory(base?: string | URL): string {
   try {
@@ -86,7 +93,7 @@ async function list({modelBaseUrl}: ModelOptions = {}): Promise<ModelInfo[]> {
   // The catalog stays usable even when the browser blocks storage.
   const keys = await openCache().then(store => store.keys()).catch(() => []);
   const urls = new Set(keys.map(request => request.url));
-  return packs().map(pack => ({...pack, cached: urls.has(new URL(pack.file, base).href)}));
+  return packs().map(pack => ({...pack, cached: urls.has(cacheKey(pack.file, base))}));
 }
 
 async function download(names: Selection, {modelBaseUrl, onProgress, signal}: DownloadOptions = {}): Promise<void> {
@@ -108,8 +115,8 @@ async function removeFiles(files: Pack[], {modelBaseUrl}: ModelOptions = {}): Pr
   const base = modelDirectory(modelBaseUrl);
   const store = await openCache();
   await Promise.all(files.map(({file}) => {
-    const url = new URL(file, base).href;
-    return withModelLock(url, () => store.delete(url));
+    const key = cacheKey(file, base);
+    return withModelLock(key, () => store.delete(key, {ignoreSearch:true}));
   }));
 }
 
@@ -123,16 +130,18 @@ export const models = {
   async remove(names: Selection, options?: ModelOptions) {
     await removeFiles(select(names), options);
   },
-  /** Delete only this revision's known files from the selected directory. */
+  /** Delete all cached versions of the known files from the selected directory. */
   async clear(options?: ModelOptions) {
     await removeFiles(packs(), options);
   }
 };
 
-async function withModelLock<T>(url: string, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+async function withModelLock<T>(key: string, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
+  // Deletion covers all hashes, so coordinate writers by file.
+  const lock = cacheName + ':' + key.split('?')[0];
   return globalThis.navigator?.locks
-    ? navigator.locks.request(cacheName + ':' + url, {signal}, operation)
+    ? navigator.locks.request(lock, {signal}, operation)
     : operation();
 }
 
@@ -144,13 +153,8 @@ export async function inflate(data: Uint8Array<ArrayBuffer>): Promise<ArrayBuffe
 async function verify(data: Uint8Array<ArrayBuffer>, file: string): Promise<void> {
   const info = manifest[file as keyof typeof manifest];
   if (data.length !== info.size) throw new Error('Expected the original gzip file. Check Content-Encoding.');
-  // Match the Git blob ID from the pinned TinyASR tree, also on cache hits.
-  const header = new TextEncoder().encode('blob ' + data.length + '\0');
-  const bytes = new Uint8Array(header.length + data.length);
-  bytes.set(header);
-  bytes.set(data, header.length);
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes));
-  if (Array.from(digest, v => v.toString(16).padStart(2, '0')).join('') !== info.sha)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  if (Array.from(digest, v => v.toString(16).padStart(2, '0')).join('') !== info.sha256)
     throw new Error('Unexpected model revision or corrupt download');
 }
 
@@ -168,7 +172,7 @@ export class ModelLoader {
 // Explicit downloads must persist. Recognition can still run when storage is blocked.
 async function readBytes(file: string, base: string, cache: 'required' | 'optional' | 'off',
                          progress: Report, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  const url = new URL(file, base).href;
+  const key = cacheKey(file, base);
   const total = manifest[file as keyof typeof manifest].size;
   const report = (loaded: number, cached = false) =>
     progress({file, loaded, total, cached, percent: loaded / total * 100});
@@ -177,7 +181,7 @@ async function readBytes(file: string, base: string, cache: 'required' | 'option
     let store: Cache | undefined;
     if (cache !== 'off') {
       store = cache === 'required' ? await openCache() : await openCache().catch(() => undefined);
-      const hit = await store?.match(url).catch(() => undefined);
+      const hit = await store?.match(key).catch(() => undefined);
       if (hit) {
         const bytes = new Uint8Array(await hit.arrayBuffer());
         const valid = await verify(bytes, file).then(() => true, () => false);
@@ -185,12 +189,12 @@ async function readBytes(file: string, base: string, cache: 'required' | 'option
           report(total, true);
           return bytes;
         }
-        await store?.delete(url).catch(() => false);
+        await store?.delete(key).catch(() => false);
       }
     }
 
     report(0);
-    const response = await fetch(url, {
+    const response = await fetch(new URL(file, base), {
       credentials: 'omit', referrerPolicy: 'no-referrer', cache: cache === 'off' ? 'no-store' : 'default', signal
     });
     if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
@@ -214,7 +218,7 @@ async function readBytes(file: string, base: string, cache: 'required' | 'option
     await verify(bytes.subarray(0, offset), file);
     signal?.throwIfAborted();
     if (store) {
-      const write = store.put(url, new Response(bytes));
+      const write = store.put(key, new Response(bytes));
       if (cache === 'required') await write;
       else await write.catch(() => undefined);
     }
@@ -223,7 +227,7 @@ async function readBytes(file: string, base: string, cache: 'required' | 'option
   }
 
   try {
-    return await (cache === 'off' ? read() : withModelLock(url, read, signal));
+    return await (cache === 'off' ? read() : withModelLock(key, read, signal));
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof SpeechError) throw error;

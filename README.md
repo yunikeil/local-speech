@@ -41,7 +41,7 @@ Open [the local demo](http://127.0.0.1:4173/examples/) and click **Try sample**.
 
 <img src="docs/demo.gif" width="360" alt="Offline microphone demo showing live captions, phrase timestamps and the final transcript">
 
-The [demo](examples/demo.js) preloads the browser’s language pack when supported, plus Silero VAD, TinyLID and TinyPar. For English, Russian or Ukrainian, that totals **38.1 MiB** on first use. The three languages share a single speech pack. Clear **Browser language** to try automatic detection or pick another language.
+The [demo](examples/demo.js) uses the SDK’s default Hugging Face downloads, including on localhost. No model files are required on the demo server. It preloads the browser’s language pack when supported, plus Silero VAD, TinyLID and TinyPar. For English, Russian or Ukrainian, that totals **38.1 MiB** on first use. The three languages share a single speech pack. Clear **Browser language** to try automatic detection or pick another language.
 
 ## Install
 
@@ -206,11 +206,13 @@ For a fixed language, skip `tinylid`. If you set `paragraphs: false`, you can al
 | `await models.list()` | All available packs with their current cache status |
 | `await models.download('ru')` | Verify and cache the pack |
 | `await models.remove('ru')` | Delete the shared English, Russian and Ukrainian pack |
-| `await models.clear()` | Delete SDK models for the current model directory and revision |
+| `await models.clear()` | Remove all cached versions of known packs in the selected directory |
 
 `list()` returns one entry per file with `{ id, file, size, languages, cached }`. To check Russian support, use `available.find(m => m.languages.includes('ru'))`. If the pack is missing from the cache, its `size` is the download size in bytes.
 
 `download()` and `remove()` accept a language code, pack ID, filename or an array of these. Download progress covers the whole batch. Pass `{ signal: controller.signal }` to cancel a download. Completed files stay cached.
+
+Each release pins a [TinyASR snapshot on Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR/tree/444b8ff30da9237f4b0e9532bf483d158dde40cb/models). Local Speech checks each compressed file against its SHA-256 hash on download and on cache reads. Upgrading the SDK reuses unchanged files. Each custom model directory has its own cache entries. `remove()` deletes all cached versions of the selected packs in that directory.
 
 Explicit downloads require writable Cache Storage. If the browser blocks storage, `list()` reports `cached: false` for every pack and recognition can still fetch models directly. Browsers can evict cached files. For an offline page reload, your app also needs to cache its HTML and scripts.
 
@@ -234,7 +236,7 @@ Pass these options to `new Speech(options)` or `Speech.transcribe(file, options)
 | `paragraphs` | `true` | Let TinyPar insert line and paragraph breaks in long text |
 | `threads` | `'auto'` | Use up to four CPU threads automatically or request 1–16 |
 | `cache` | `true` | Read and write model files in Cache Storage when available |
-| `modelBaseUrl` | Pinned TinyASR revision | Directory containing the compressed model files |
+| `modelBaseUrl` | Pinned Hugging Face snapshot | Directory containing the compressed model files |
 
 You can override `secondPass` and `languageThreshold` for one recording with `speech.start(stream, options)`. Pass `undefined` for the microphone.
 
@@ -282,7 +284,7 @@ Read `speech.state` to track the session. Await `start()` before calling `stop()
 
 ## Hosting and privacy
 
-No account, API key or telemetry. The default model host is GitHub, which receives the model requests and standard network metadata. To keep all requests on your own origin, run `npm run models -- en ru` from the repository. Serve the resulting `models/` directory as raw `.gz` files with `Content-Type: application/octet-stream` and no `Content-Encoding` header.
+No account, API key or telemetry. Hugging Face and its download servers receive model requests and standard network metadata. To keep all requests on your own origin, run `npm run models -- en ru` from the repository. Serve the resulting `models/` directory as raw `.gz` files with `Content-Type: application/octet-stream` and no `Content-Encoding` header.
 
 ```ts
 import { Speech, models } from 'local-speech';
@@ -292,9 +294,9 @@ await models.download(['silero-vad', 'tinypar', 'ru'], options);
 const speech = new Speech({ ...options, language: 'ru' });
 ```
 
-Pass the same options to the other async model methods. The SDK verifies each file against the pinned [TinyASR revision](THIRD_PARTY.md).
+Pass the same options to the other model methods. When upgrading, rerun `npm run models` with the languages you serve to refresh any changed files.
 
-Use a modern browser with WebAssembly SIMD, Web Audio, Web Crypto, Blob workers and `DecompressionStream`. Microphone capture requires permission and `AudioWorklet`. If you use a Content Security Policy, allow the model host, WebAssembly execution and Blob URLs for the worker and worklet.
+Use a modern browser with WebAssembly SIMD, Web Audio, Web Crypto, Blob workers and `DecompressionStream`. Microphone capture requires permission and `AudioWorklet`. If you use a Content Security Policy, allow the model host and its download redirects, WebAssembly execution and Blob URLs for the worker and worklet.
 
 Multiple threads require cross-origin isolation. A typical server configuration uses these response headers.
 
@@ -313,7 +315,7 @@ npm run models
 npm run test:browser
 ```
 
-The browser tests use Chrome with synthetic English and Russian recordings and a simulated microphone. Set `BROWSER_CHANNEL=msedge` to run them in Edge. See the [benchmark setup and limits](docs/benchmarks.md) for measurements on the included sample.
+The browser tests use Chrome with synthetic English and Russian recordings and a simulated microphone. They intercept Hugging Face requests with the verified files from `npm run models`. The demo itself does not need this command. Set `BROWSER_CHANNEL=msedge` to run the tests in Edge. See the [benchmark setup and limits](docs/benchmarks.md) for measurements on the included sample.
 
 ## License
 
