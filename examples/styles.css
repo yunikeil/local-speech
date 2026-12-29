@@ -82,15 +82,66 @@ summary { cursor: pointer; min-height: 44px; padding-block: 11px; }
 #more-options > summary { width: fit-content; }
 #detect-language { position: absolute; top: 0; right: 0; min-height: 44px; }
 #speech-options { min-width: 0; border: 0; padding: 0; margin: 0; }
-#speech-options select, #vocabulary-weight, #language-limit { margin-left: auto; }
-#speech-options select { min-height: 36px; text-align: right; cursor: pointer; }
-#vocabulary-weight { width: 5em; border-bottom: 1px solid; text-align: right; font-size: 16px; }
-#language-limit { float: right; }
-.filter-tools { display: flex; gap: 12px; border-bottom: 1px solid; }
-#filter-search { flex: 1; min-width: 0; line-height: 42px; font-size: 16px; }
-#language-options { max-height: 200px; overflow: auto; overscroll-behavior: contain; }
-#language-options label { min-height: 36px; }
-#language-options small { margin-left: auto; }
+#speech-options select, #language-limit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 9.5em;
+  min-height: 36px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid;
+  border-radius: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+#speech-options select:focus-visible { outline-offset: 2px; }
+#speech-options select:open { outline: none; }
+#language-limit::after, select::picker-icon {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px 8px;
+  border: solid black;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#language-filter[open] #language-limit::after, select:open::picker-icon { transform: translateY(3px) rotate(225deg); }
+@supports (appearance: base-select) {
+  #speech-options select, select::picker(select) { appearance: base-select; }
+  select::picker(select) {
+    width: anchor-size(width);
+    position-try-order: normal;
+    margin-block: 4px;
+    padding-block: 4px;
+    border: 1px solid black;
+    border-radius: 4px;
+    background: white;
+    color: black;
+    font: inherit;
+  }
+  option { min-height: 36px; padding: 0 10px; text-align: left; cursor: pointer; }
+  option::checkmark { order: 1; margin-left: auto; }
+  option:focus-visible, option:hover { color: white; background: black; outline: none; }
+}
+#vocabulary-weight { margin-left: auto; width: 5em; border-bottom: 1px solid; text-align: right; font-size: 16px; }
+#language-filter > summary { display: flex; align-items: center; gap: 8px; padding-block: 4px; list-style: none; }
+#language-filter > summary::-webkit-details-marker { display: none; }
+.filter-list { border: 1px solid; border-radius: 4px; overflow: hidden; }
+.filter-tools { display: flex; gap: 12px; padding-inline: 12px; border-bottom: 1px solid; }
+#filter-search { flex: 1; min-width: 0; line-height: 44px; font-size: 16px; }
+#filter-search:focus-visible, #clear-filter:focus-visible { outline-offset: -2px; }
+#language-options {
+  max-height: 200px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: black white;
+  scroll-snap-type: y proximity;
+}
+#language-options label { min-height: 40px; padding: 0 12px; gap: 10px; scroll-snap-align: start; }
+#language-options small { margin-left: auto; white-space: nowrap; }
+#filter-empty { padding-inline: 12px; }
 #speech-options p { font-size: 13px; margin-block: 6px 12px; }
 #language-result { font-size: 14px; padding-block: 8px; overflow-wrap: anywhere; }
 #language { font-weight: 570; }

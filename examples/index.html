@@ -97,12 +97,14 @@
           </label>
           <details id="language-filter">
             <summary>Limit detection <span id="language-limit">All languages</span></summary>
-            <div class="filter-tools">
-              <input id="filter-search" type="search" placeholder="Name or code" aria-label="Filter languages" autocomplete="off">
-              <button id="clear-filter" type="button">Clear</button>
+            <div class="filter-list">
+              <div class="filter-tools">
+                <input id="filter-search" type="search" placeholder="Name or code" aria-label="Filter languages" autocomplete="off">
+                <button id="clear-filter" type="button">Clear</button>
+              </div>
+              <div id="language-options" role="group" aria-label="Languages for automatic detection"></div>
+              <p id="filter-empty" hidden>No matches</p>
             </div>
-            <div id="language-options" role="group" aria-label="Languages for automatic detection"></div>
-            <p id="filter-empty" hidden>No matches</p>
           </details>
           <p>These detection settings apply to Auto-detect and Detect language.</p>
         </fieldset>
