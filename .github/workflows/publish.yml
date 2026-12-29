@@ -33,7 +33,7 @@ jobs:
           tar -xOf *.tgz package/package.json > package.json
           node <<'NODE'
           const { name, version } = require('./package.json');
-          if (name !== '@localruntime/local-speech' || !/^\d+\.\d+\.\d+$/.test(version))
+          if (name !== '@localruntime/speech' || !/^\d+\.\d+\.\d+$/.test(version))
             throw new Error(`Unexpected package: ${name}@${version}`);
           if (process.env.GITHUB_EVENT_NAME === 'release' && process.env.GITHUB_REF_NAME !== 'v' + version)
             throw new Error(`Expected release tag v${version}, got ${process.env.GITHUB_REF_NAME}`);

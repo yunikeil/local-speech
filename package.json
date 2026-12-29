@@ -1,5 +1,5 @@
 {
-  "name": "@localruntime/local-speech",
+  "name": "@localruntime/speech",
   "version": "0.1.0",
   "description": "Offline speech recognition, live captions and timestamped transcripts in the browser with TinyASR.",
   "type": "module",

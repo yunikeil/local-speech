@@ -26,6 +26,6 @@ jobs:
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         with:
           name: npm-package
-          path: localruntime-local-speech-*.tgz
+          path: localruntime-speech-*.tgz
           if-no-files-found: error
           retention-days: 1
