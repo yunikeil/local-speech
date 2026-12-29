@@ -10,7 +10,6 @@ const waveContext = ui.waveform.getContext("2d");
 let Speech;
 let languages;
 let speech;
-let prepared = false;
 let mode = "starting";
 let volume = 0;
 let speaking = false;
@@ -37,15 +36,17 @@ function setMode(nextMode) {
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
   document.querySelector(".meter").hidden = !recording && mode !== "stopping";
-  if (mode === "idle") {
-    ui.download.hidden = true;
-    ui["model-message"].hidden = true;
-  }
+  if (idle) ui.download.hidden = true;
 }
 
-function setModelStatus(message, state) {
-  ui["model-message"].textContent = message;
-  ui["model-message"].hidden = state !== "working";
+function showPhase(message) {
+  if (mode === "benchmark") ui["benchmark-result"].textContent = message;
+  else ui["placeholder-text"].textContent = message;
+}
+
+function beginRecognition() {
+  if (ui.language.value === "auto") showPhase("Detecting language…");
+  else showPhase(mode === "recording" ? "Listening…" : "Transcribing…");
 }
 
 function showError(error) {
@@ -147,7 +148,6 @@ function beginTranscript(state, hint) {
 }
 
 function finishTranscript(transcript) {
-  setModelStatus("Processed locally · " + speech.threads + (speech.threads === 1 ? " thread" : " threads"), "ready");
   ui.download.hidden = true;
   finalTranscript = transcript;
   settledText = transcript.text;
@@ -162,9 +162,17 @@ function bytesLabel(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB` : `${Math.round(bytes / 1024)} KiB`;
 }
 
-function showProgress({ loaded, total, percent }) {
+function showProgress({ file, loaded, total, percent }) {
+  // The two detector downloads can overlap. Reserve the bar for the selected ASR pack.
+  if (mode === "idle") return;
+  if (!file.endsWith(".tzf.gz")) {
+    if (mode === "starting" && ui.language.value === "auto") showPhase("Preparing language detection…");
+    return;
+  }
   ui.download.hidden = percent === 100;
-  ui["model-message"].hidden = true;
+  if (mode === "file" && ui.language.value === "auto" && (percent === 0 || percent === 100)) {
+    showPhase(percent === 100 ? "Transcribing…" : "Language detected.");
+  }
   const percentage = Number.isFinite(percent) ? percent : total > 0 ? (loaded / total) * 100 : undefined;
   if (percentage === undefined) {
     ui["download-bar"].removeAttribute("value");
@@ -173,12 +181,20 @@ function showProgress({ loaded, total, percent }) {
     ui["download-bar"].value = percentage;
   }
   const size = total > 0 ? `${bytesLabel(loaded)} of ${bytesLabel(total)}` : bytesLabel(loaded);
-  ui["download-message"].textContent = `Loading model · ${size}`;
+  ui["download-message"].textContent = `Loading speech model · ${size}`;
 }
 
 function createSpeech() {
   const instance = new Speech({ language: ui.language.value, modelBaseUrl, threads: "auto" });
   instance.on("progress", showProgress);
+  instance.on("language", ({ language }) => {
+    const label = languages[language] || language;
+    if (mode !== "benchmark") ui["transcript-state"].textContent = label;
+    if (ui.language.value === "auto") {
+      showPhase(mode === "benchmark" ? label + " detected · Transcribing…" :
+        mode === "file" ? "Transcribing…" : "Listening…");
+    }
+  });
   instance.on("level", ({ rms }) => {
     if (Number.isFinite(rms)) volume = Math.max(volume, rms);
   });
@@ -199,18 +215,29 @@ function createSpeech() {
   instance.on("result", ({ text }) => {
     if (mode === "recording" || mode === "stopping" || mode === "file") appendResult(text);
   });
-  instance.on("error", error => mode === "recording" ? failOperation(error) : showError(error));
+  // Awaited operations handle their own errors. A failed preload is retried on use.
+  instance.on("error", error => {
+    if (mode === "recording") failOperation(error);
+  });
   return instance;
 }
 
-async function prepareSpeech() {
-  if (prepared) return;
-  setModelStatus("Preparing the speech engine…", "working");
+function preloadDetectors() {
+  if (ui.language.value !== "auto") return;
   speech ??= createSpeech();
+  const instance = speech;
+  // prepare() and start() share the same initialization, including a click during preload.
+  void instance.prepare().catch(() => {
+    if (speech === instance && mode === "idle") resetSpeech();
+  });
+}
+
+async function prepareSpeech() {
+  speech ??= createSpeech();
+  if (speech.state !== "ready") showPhase(ui.language.value === "auto"
+    ? "Preparing language detection…" : "Preparing speech model…");
   await speech.prepare();
   ui.download.hidden = true;
-  prepared = true;
-  setModelStatus(ui.language.value === "auto" ? "Language detector ready" : "Model ready on this device", "ready");
 }
 
 function clearError() {
@@ -221,7 +248,6 @@ function clearError() {
 function resetSpeech() {
   speech?.dispose();
   speech = undefined;
-  prepared = false;
   speaking = false;
   ui.download.hidden = true;
 }
@@ -229,7 +255,6 @@ function resetSpeech() {
 function failOperation(error) {
   showError(error);
   resetSpeech();
-  setModelStatus("Try the input again", "error");
   stopMeter();
   if (mode !== "benchmark") {
     partialText = "";
@@ -265,13 +290,12 @@ async function record() {
   try {
     speech ??= createSpeech();
     await speech.start();
-    prepared = true;
     ui.download.hidden = true;
-    setModelStatus("Listening on this device", "ready");
     setMode("recording");
+    beginRecognition();
     startMeter();
     setSignal(speaking ? "Speech detected" : "Listening");
-    ui["transcript-state"].textContent = "";
+    if (ui.language.value === "auto") ui["transcript-state"].textContent = "";
   } catch (error) {
     failOperation(error);
   }
@@ -296,12 +320,12 @@ async function transcribeFile(file) {
   if (mode !== "idle") return;
   clearError();
   setMode("file");
-  beginTranscript("Transcribing", "Preparing your audio…");
+  beginTranscript("", "Preparing your audio…");
   try {
     if (!file) selectSampleLanguage();
     const input = file || await getSample();
     await prepareSpeech();
-    ui["placeholder-text"].textContent = "Listening to the audio file…";
+    beginRecognition();
     finishTranscript(await speech.transcribe(input));
     if (!file) samples.set(preview);
     else samples.fill(0);
@@ -329,10 +353,10 @@ async function benchmark() {
     const file = await getSample();
     await prepareSpeech();
     const duration = await sampleDuration(file).catch(() => undefined);
-    ui["benchmark-result"].textContent = "Warming up…";
+    beginRecognition();
     await speech.transcribe(file);
     ui.download.hidden = true;
-    ui["benchmark-result"].textContent = "Running transcription…";
+    beginRecognition();
     const start = performance.now();
     await speech.transcribe(file);
     const seconds = (performance.now() - start) / 1000;
@@ -397,7 +421,7 @@ ui.language.addEventListener("change", () => {
   resetSpeech();
   clearError();
   ui["benchmark-result"].hidden = true;
-  setModelStatus("Model loads on first use", "idle");
+  preloadDetectors();
 });
 
 const inputPanel = ui["input-panel"];
@@ -437,8 +461,7 @@ try {
     if (value !== "auto") ui.language.add(new Option(label, value));
   }
   setMode("idle");
-  setModelStatus("Model loads on first use", "idle");
+  preloadDetectors();
 } catch (error) {
-  setModelStatus("Speech engine unavailable", "error");
   showError(new Error(`Could not load the speech engine. Build Local Speech and serve the project over HTTP or HTTPS. ${error.message}`));
 }

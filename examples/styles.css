@@ -94,7 +94,7 @@ select {
 }
 .language svg { position: absolute; right: 0; width: 15px; pointer-events: none; }
 .is-drop-target { outline: 1px dashed black; outline-offset: 6px; }
-#model-message, #error, #download, #reply, #benchmark-result, #connection { font-size: 14px; margin: 12px 0; overflow-wrap: anywhere; }
+#error, #download, #reply, #benchmark-result, #connection { font-size: 14px; margin: 12px 0; overflow-wrap: anywhere; }
 #download { margin-inline: auto; width: min(100%, 360px); }
 progress { appearance: none; display: block; width: 100%; height: 4px; border: 1px solid black; margin-bottom: 8px; }
 progress::-webkit-progress-bar { background: white; }

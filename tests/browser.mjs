@@ -21,10 +21,52 @@ try {
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', m => { if (m.type() === 'warning') console.warn(m.text()); });
       const requests = [];
-      page.on('request', r => requests.push([r.method(),r.url()]));
+      const context = page.context();
+      context.on('request', r => requests.push([r.method(),r.url()]));
+      const models = () => requests.filter(([,url]) => url.includes('/models/'))
+        .map(([,url]) => url.split('/').at(-1)).sort();
+      const detectors = ['silero_vad.onnx.gz', 'tinylid.bin.gz'];
+      const preload = Promise.withResolvers();
+      const pack = Promise.withResolvers();
+      await context.route('**/models/**', async route => {
+        await (route.request().url().endsWith('.tzf.gz') ? pack.promise : preload.promise);
+        await route.continue();
+      });
+      const started = detectors.map(file => context.waitForEvent('request', r => r.url().endsWith('/' + file)));
       await page.goto(server.url);
+      await Promise.all(started);
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
-      assert(!requests.some(([,url]) => url.includes('/models/')));
+      assert.deepEqual(models(), detectors);
+      assert.equal(await page.locator('#download').isVisible(), false);
+      assert.equal(await page.locator('#record').isEnabled(), true);
+      await page.evaluate(() => {
+        window.phases = [];
+        const label = document.querySelector('#placeholder-text');
+        new MutationObserver(() => window.phases.push(label.textContent)).observe(label,{childList:true});
+      });
+      // Start before preparation finishes, then pause the language-specific request.
+      await page.click('#sample');
+      await page.getByText('Preparing language detection…', {exact:true}).waitFor();
+      preload.resolve();
+      await page.locator('#download').waitFor();
+      assert.equal(await page.locator('#transcript-state').innerText(), 'English');
+      assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
+      assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+      pack.resolve();
+      await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
+      assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+      await context.unroute('**/models/**');
+      console.log('Background preload, detection and deferred pack OK');
+      if (isolated) {
+        await page.click('#record');
+        await page.getByText('Detecting language…', {exact:true}).waitFor();
+        await page.waitForFunction(() => document.querySelector('#transcript-state').textContent === 'English');
+        await page.click('#record');
+        await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+        assert.match(await page.locator('#transcript-text').innerText(), /local speech|recording|device/i);
+        assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+      }
       const result = await page.evaluate(async russian => {
         const {Speech} = await import('/dist/index.js');
         const options = {language:'auto', modelBaseUrl:'/models', threads:3};

@@ -27,6 +27,8 @@ npm run demo
 
 Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again. The same server hosts [voice notes and commands](http://127.0.0.1:4173/examples/dictation.html).
 
+The main demo starts preparing Silero VAD and TinyLID in the background when the page opens. It never requests microphone access on page load. In automatic mode the speech pack downloads only after detection. With a fixed language it loads when you start recording or transcribing. Importing the SDK alone stays lazy.
+
 The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus the detector and VAD. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
 
 ## Install a local build
@@ -106,7 +108,7 @@ try {
 | --- | --- |
 | `partial`, `result` | `{ text, words, language }` draft or finalized segment |
 | `speechstart`, `speechend` | `{ at }` live recognition boundaries, seconds from the beginning of the stream |
-| `language` | `{ language }` selected recognizer code |
+| `language` | `{ language }` selected code. In automatic mode this fires before loading the selected speech pack. |
 | `progress` | `{ file, loaded, total, percent, cached }` per model file in bytes, percent from 0 to 100 |
 | `level` | `{ rms }` microphone or stream amplitude |
 | `error` | `SpeechError` emitted on processing failures. Catch rejected methods as well. |

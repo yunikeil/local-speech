@@ -87,13 +87,18 @@ export class TinyASR implements Engine {
 
   async prepare() {
     const threaded = this.options.threads > 1 && globalThis.crossOriginIsolated;
-    const runtime = await initialize(await unpack(single), threaded ? await unpack(multi) : undefined, this.options.threads);
+    const [runtime, vad, detector] = await Promise.all([
+      Promise.all([unpack(single), threaded ? unpack(multi) : undefined])
+        .then(([wasm, mt]) => initialize(wasm, mt, this.options.threads)),
+      this.models.read('silero_vad.onnx.gz'),
+      this.options.language === 'auto' ? this.models.read('tinylid.bin.gz') : undefined,
+    ]);
     this.memory = runtime.memory;
     this.x = runtime.functions;
     this.threads = runtime.threads;
-    this.vad = new Uint8Array(await this.models.read('silero_vad.onnx.gz'));
-    if (this.options.language === 'auto') {
-      const lid = new Uint8Array(await this.models.read('tinylid.bin.gz'));
+    this.vad = new Uint8Array(vad);
+    if (detector) {
+      const lid = new Uint8Array(detector);
       this.lid = this.bytes(lid, this.x.tinylid_load);
       if (!this.lid || this.bytes(this.vad, (v, n) => this.x.tinylid_set_vad(this.lid, v, n)) !== 0)
         throw new SpeechError('MODEL', 'Could not load TinyLID or Silero VAD');
@@ -103,6 +108,8 @@ export class TinyASR implements Engine {
   }
 
   private async load(language: string) {
+    // Report the detector's decision even while its ASR pack is still downloading.
+    if (this.lid) this.publish('language', {language});
     const [file] = catalog[language];
     if (this.pack !== file) {
       const data = new Uint8Array(await this.models.read(file));
@@ -132,7 +139,7 @@ export class TinyASR implements Engine {
   }
 
   private open(live: boolean) {
-    this.publish('language', {language: this.language});
+    if (!this.lid) this.publish('language', {language: this.language});
     return this.bytes(encoder.encode(this.language + '\0'), lang => this.checked((err, n) =>
       live ? this.x.tinyasr_session_new(this.model, lang, this.x.tinyasr_clock(), 1, 0, err, n)
            : this.x.tinyasr_file_new(this.model, lang, 0, err, n)));
