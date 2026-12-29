@@ -89,8 +89,18 @@ svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; s
 #threshold-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: black; border: 0; }
 #threshold-range:focus-visible::-webkit-slider-thumb { outline: 1px solid; outline-offset: 3px; }
 #threshold-range:focus-visible::-moz-range-thumb { outline: 1px solid; outline-offset: 3px; }
-#threshold-presets { display: flex; justify-content: space-between; padding: 0 16px 2px; }
-#threshold-presets button { font-size: 13px; min-height: 40px; min-width: 40px; }
+#threshold-presets { display: flex; gap: 8px; padding: 10px 16px 16px; }
+#threshold-presets button {
+  border: 1px solid black;
+  border-radius: 4px;
+  padding: 0 12px;
+  min-width: 56px;
+  min-height: 36px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#threshold-presets button[aria-pressed="true"] { color: white; background: black; }
+#threshold-presets button:focus-visible { outline-offset: 2px; }
 .actions, .exports, nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .workspace .actions { justify-content: flex-start; gap: 28px; margin-top: 14px; font-size: 15px; }
 .actions button { min-height: 44px; white-space: nowrap; }

@@ -696,6 +696,9 @@ function updateThreshold(save = false) {
   ui["threshold-label"].textContent = label;
   ui["threshold-value"].value = label;
   ui["threshold-range"].setAttribute("aria-valuetext", label);
+  for (const button of ui["threshold-presets"].querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.value === ui["threshold-range"].value));
+  }
 }
 ui["threshold-panel"].addEventListener("toggle", positionPicker);
 ui["threshold-range"].addEventListener("input", () => updateThreshold(true));

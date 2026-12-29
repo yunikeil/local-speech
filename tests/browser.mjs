@@ -95,11 +95,15 @@ try {
       // Unsupported locales use TinyLID without a speculative pack download.
       assert.equal(await page.locator('#threshold-label').innerText(), '51%');
       await page.click('#threshold');
+      const selectedPreset = page.locator('#threshold-presets button[aria-pressed="true"]');
+      assert.equal(await selectedPreset.getAttribute('value'), '51');
       await page.click('#threshold-presets button[value="75"]');
       assert.equal(await page.locator('#threshold-label').innerText(), '75%');
       await page.click('#threshold');
+      assert.equal(await selectedPreset.getAttribute('value'), '75');
       await page.locator('#threshold-range').press('ArrowRight');
       assert.equal(await page.locator('#threshold-value').innerText(), '76%');
+      assert.equal(await selectedPreset.count(), 0);
       await page.locator('#threshold-range').press('End');
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('#threshold-label').innerText(), '100%');
@@ -359,6 +363,7 @@ try {
       await reloadDemo();
       assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
       assert.equal(await page.locator('#threshold-label').innerText(), '75%');
+      assert.equal(await selectedPreset.getAttribute('value'), '75');
       assert(await page.locator('#timestamps').isChecked());
       assert(!await page.locator('#second-pass').isChecked());
       await page.click('#threshold');
