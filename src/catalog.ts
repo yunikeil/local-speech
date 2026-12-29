@@ -112,3 +112,16 @@ export function resolveLanguage(code: string): string | undefined {
   if (Object.hasOwn(aliases, code)) return aliases[code];
   return undefined;
 }
+
+/** Match a browser locale to a supported language, retaining regional and script variants. */
+export function languageForLocale(tag: string): string | undefined {
+  try {
+    const locale = new Intl.Locale(tag.replaceAll('_', '-'));
+    const {language, region} = locale;
+    const script = locale.script || (language === 'zh' ? locale.maximize().script : undefined);
+    return resolveLanguage(locale.baseName)
+      ?? (script && resolveLanguage(language + '-' + script))
+      ?? (region && resolveLanguage(language + '-' + region))
+      ?? resolveLanguage(language);
+  } catch { return undefined; }
+}

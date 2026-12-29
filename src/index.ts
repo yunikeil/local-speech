@@ -1,5 +1,5 @@
 export { Speech } from './speech.js';
-export { languages } from './catalog.js';
+export { languages, languageForLocale } from './catalog.js';
 export { listCachedModels } from './models.js';
 export { toSRT, toVTT } from './subtitles.js';
 export { SpeechError } from './types.js';

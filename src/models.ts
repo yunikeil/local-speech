@@ -51,6 +51,14 @@ export class Models {
 
   async read(file: string): Promise<ArrayBuffer> {
     const url = new URL(file, this.base).href;
+    // Concurrent workers may need the same file before the first cache write finishes.
+    if (this.cache && globalThis.navigator?.locks) {
+      return navigator.locks.request(cacheName + ':' + url, () => this.readFile(file, url));
+    }
+    return this.readFile(file, url);
+  }
+
+  private async readFile(file: string, url: string): Promise<ArrayBuffer> {
     const total = manifest[file as keyof typeof manifest].size;
     const report = (loaded: number, cached = false) =>
       this.progress({file, loaded, total, cached, percent: Math.min(100, loaded / total * 100)});

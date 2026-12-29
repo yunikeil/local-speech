@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Speech, SpeechError, languages } from '../dist/index.js';
+import { Speech, SpeechError, languages, languageForLocale } from '../dist/index.js';
 import { catalog } from '../src/catalog.ts';
 import manifest from '../src/manifest.json' with {type:'json'};
+
+test('browser locale keeps supported regions and scripts and never guesses an unsupported language', () => {
+  for (const [locale, code] of Object.entries({
+    'ru-RU':'ru', en_US:'en', 'ar-EG':'ar-EG', 'zh-TW':'zh-Hant', 'zh-CN':'zh-Hans',
+    'sr-Latn-RS':'sr_latn', 'nb-NO':'no-Bokmål', 'uz-Cyrl-UZ':'uz-Cyrl',
+    'cy-GB':undefined, 'not a locale':undefined
+  })) assert.equal(languageForLocale(locale), code, locale);
+});
 
 test('construction is lazy and every writing variant has an upstream asset', () => {
   for (const [code, label] of Object.entries(languages)) {

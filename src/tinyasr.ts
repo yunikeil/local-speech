@@ -89,35 +89,36 @@ export class TinyASR implements Engine {
 
   async prepare() {
     const threaded = this.options.threads > 1 && globalThis.crossOriginIsolated;
-    const [runtime, vad, detector] = await Promise.all([
+    const language = this.options.language;
+    const [runtime, vad, model] = await Promise.all([
       Promise.all([unpack(single), threaded ? unpack(multi) : undefined])
         .then(([wasm, mt]) => initialize(wasm, mt, this.options.threads)),
       this.models.read('silero_vad.onnx.gz'),
-      this.options.language === 'auto' ? this.models.read('tinylid.bin.gz') : undefined,
+      this.models.read(language === 'auto' ? 'tinylid.bin.gz' : catalog[language][0]),
     ]);
     this.memory = runtime.memory;
     this.x = runtime.functions;
     this.threads = runtime.threads;
     this.vad = new Uint8Array(vad);
-    if (detector) {
-      const lid = new Uint8Array(detector);
+    if (language === 'auto') {
+      const lid = new Uint8Array(model);
       this.lid = this.bytes(lid, this.x.tinylid_load);
       if (!this.lid || this.bytes(this.vad, (v, n) => this.x.tinylid_set_vad(this.lid, v, n)) !== 0)
         throw new SpeechError('MODEL', 'Could not load TinyLID or Silero VAD');
       this.configure(this.lid, this.x.tinylid_set_parallel_for);
       this.codes = Array.from({length: this.x.tinylid_num_languages(this.lid)}, (_, i) =>
         resolveLanguage(this.string(this.x.tinylid_language(this.lid, i))));
-    } else await this.load(this.options.language);
+    } else await this.load(language, undefined, model);
     return this.threads;
   }
 
-  private async load(language: string, confidence?: number) {
+  private async load(language: string, confidence?: number, prepared?: ArrayBuffer) {
     // Report the detector's decision even while its ASR pack is still downloading.
     this.confidence = confidence;
     if (this.lid) this.publish('language', {language, confidence});
     const [file] = catalog[language];
     if (this.pack !== file) {
-      const data = new Uint8Array(await this.models.read(file));
+      const data = new Uint8Array(prepared ?? await this.models.read(file));
       if (this.model) this.x.tinyasr_free(this.model);
       this.pack = '';
       this.model = 0;
