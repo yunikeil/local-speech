@@ -59,21 +59,24 @@
       <button id="sample" aria-label="Try the built-in English sample" disabled>Try sample</button>
       <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm,.opus" hidden>
     </div>
-    <div class="preferences">
-      <label title="Process the audio again locally after recording stops">
-        <input id="second-pass" type="checkbox" checked autocomplete="off">Second pass
-      </label>
-      <label><input id="timestamps" type="checkbox" autocomplete="off">Show timestamps</label>
-    </div>
-    <label class="vocabulary">
-      Vocabulary
-      <textarea id="vocabulary" rows="1" placeholder="TinyASR, WebAssembly" disabled
-        autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto"></textarea>
-    </label>
     <div class="tools">
       <details id="more-options">
         <summary>More options</summary>
+        <div class="preferences">
+          <label title="Process the audio again locally after recording stops">
+            <input id="second-pass" type="checkbox" autocomplete="off">Second pass
+          </label>
+          <label><input id="timestamps" type="checkbox" autocomplete="off">Show timestamps</label>
+        </div>
         <fieldset id="speech-options" disabled>
+          <label class="vocabulary">
+            Vocabulary
+            <textarea id="vocabulary" rows="1" placeholder="TinyASR, WebAssembly"
+              autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto"></textarea>
+          </label>
+          <label>Vocabulary weight
+            <input id="vocabulary-weight" type="number" step="any" value="1.5" inputmode="decimal">
+          </label>
           <label>Quality
             <select id="quality">
               <option value="fast">Fast</option>
@@ -82,9 +85,6 @@
             </select>
           </label>
           <label><input id="low-cpu" type="checkbox">Low CPU while recording</label>
-          <label>Vocabulary weight
-            <input id="vocabulary-weight" type="number" step="any" value="1.5" inputmode="decimal">
-          </label>
           <div class="context-row">
             <label for="context">Context</label>
             <button type="button" id="context-info" aria-label="How Context works"

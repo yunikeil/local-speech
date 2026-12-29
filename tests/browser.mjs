@@ -121,7 +121,12 @@ try {
       assert.equal(await page.locator('#language').isDisabled(), isolated);
       assert.equal(await page.locator('#threshold').isVisible(), !isolated);
       assert(await page.locator('#waveform').isVisible());
-      assert(await page.locator('#second-pass').isChecked());
+      for (const id of ['second-pass', 'timestamps', 'vocabulary']) {
+        assert(await page.locator('#' + id).isHidden());
+      }
+      await page.click('#more-options > summary');
+      assert(!await page.locator('#second-pass').isChecked());
+      await page.check('#second-pass');
       const vocabulary = page.getByLabel('Vocabulary', {exact:true});
       const terms = ' TinyASR, Кузнецов,\nLocalSpeech, TinyASR ';
       await vocabulary.fill(terms);
@@ -451,11 +456,13 @@ try {
         await page.reload();
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       };
-      await page.uncheck('#second-pass');
       await page.check('#timestamps');
       await page.click('#threshold');
       await page.click('#threshold-presets button[value="75"]');
       await reloadDemo();
+      assert(await page.locator('#second-pass').isChecked());
+      await page.click('#more-options > summary');
+      await page.uncheck('#second-pass');
       assert.equal(await vocabulary.inputValue(), terms);
       assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
       assert.equal(await page.locator('#threshold-label').innerText(), '75%');

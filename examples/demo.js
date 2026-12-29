@@ -74,7 +74,6 @@ function setMode(nextMode) {
   if (!idle) ui["language-result"].hidden = true;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle || ui["browser-language"].checked;
-  ui.vocabulary.disabled = !idle;
   ui.threshold.disabled = !idle;
   ui["second-pass"].disabled = !idle;
   ui["browser-language"].disabled = !idle || !browserLanguage;
@@ -827,7 +826,6 @@ function optionsChanged() {
   ui["language-result"].hidden = true;
   saveSettings();
 }
-ui.vocabulary.addEventListener("input", optionsChanged);
 ui["context-info"].addEventListener("click", () => {
   const help = ui["context-help"];
   help.hidden = !help.hidden;
@@ -910,7 +908,7 @@ try {
     }
   }
   ui.timestamps.checked = settings.timestamps === true;
-  ui["second-pass"].checked = settings.secondPass !== false;
+  ui["second-pass"].checked = settings.secondPass === true;
   const { threshold, language } = settings;
   if (Number.isInteger(threshold) && threshold >= 1 && threshold <= 100) ui["threshold-range"].value = threshold;
   updateThreshold();

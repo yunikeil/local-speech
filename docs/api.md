@@ -129,7 +129,7 @@ Small or unsupported MP3 layouts and other browser-supported formats use whole-f
 
 ## Second pass
 
-The demo enables the second pass by default. In your app, set `secondPass: true` to opt in. The worker runs the file decoder over the recording after capture ends. The final text and timings come from `stop()`. You can keep displaying the live transcript while it runs. Files already use the full-context decoder.
+The second pass is off by default. Enable **More options → Second pass** in the demo or set `secondPass: true` in your app. The worker runs the file decoder over the recording after capture ends. The final text and timings come from `stop()`. You can keep displaying the live transcript while it runs. Files already use the full-context decoder.
 
 The first 30 seconds fit in memory. Longer recordings use encrypted five-second blocks in the browser’s origin private file system (OPFS), about 3.84 MB per minute. The key stays in worker memory. Cleanup runs after processing, but abrupt shutdown can leave encrypted blocks behind. Without OPFS, up to two minutes can stay in memory. If storage or refinement fails, the SDK emits a warning and keeps the live text.
 
