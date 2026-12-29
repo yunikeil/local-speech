@@ -46,7 +46,7 @@ Use `await speech.start(stream)` for an existing `MediaStream`. `await speech.st
 
 ## Local demo
 
-<img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Offline recording with a live waveform and timestamped captions">
+<img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Offline transcription with language detection, custom vocabulary, a second pass and timestamped captions">
 
 Run these commands from the repository root with Node.js 24.
 
