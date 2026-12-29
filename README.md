@@ -4,7 +4,7 @@ Offline speech recognition for the browser. Transcribe files, stream live captio
 
 Audio stays on the device. The browser downloads and caches models from Hugging Face on first use. No API keys or runtime npm dependencies.
 
-[Local demo](#local-demo) · [API reference](https://github.com/yunikeil/local-speech/blob/main/docs/api.md) · [HTML examples](https://github.com/yunikeil/local-speech/blob/main/docs/api.md#plain-html)
+[Live demo](https://yunikeil.github.io/local-speech/) · [API reference](https://github.com/yunikeil/local-speech/blob/main/docs/api.md) · [HTML examples](https://github.com/yunikeil/local-speech/blob/main/docs/api.md#plain-html)
 
 ## Install
 
@@ -46,7 +46,7 @@ Use `await speech.start(stream)` for an existing `MediaStream`. `await speech.st
 
 ## Local demo
 
-<img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Offline transcription with language detection, custom vocabulary, a second pass and timestamped captions">
+<a href="https://yunikeil.github.io/local-speech/"><img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Try the live demo with language detection, custom vocabulary, a second pass and timestamped captions"></a>
 
 Run these commands from the repository root with Node.js 24.
 
