@@ -9,7 +9,7 @@ Written in TypeScript with zero runtime npm dependencies. [TinyASR](https://gith
 Given a browser `File` or `Blob`, you can generate subtitles in three lines.
 
 ```ts
-import { Speech } from 'local-speech';
+import { Speech } from '@localruntime/local-speech';
 
 const transcript = await Speech.transcribe(file);
 const subtitles = transcript.toVTT();
@@ -45,7 +45,13 @@ The [demo](examples/demo.js) uses the SDK’s default Hugging Face downloads, in
 
 ## Install
 
-Build a local package from this checkout. `npm pack` runs the build automatically.
+For a published release, install from npm.
+
+```sh
+npm install @localruntime/local-speech
+```
+
+To try the code before the first release, build a package from this checkout. `npm pack` runs the build automatically.
 
 ```sh
 npm ci
@@ -55,7 +61,7 @@ npm pack
 In your application, install the resulting archive. Adjust the path to match your checkout.
 
 ```sh
-npm install ../local-speech/local-speech-0.1.0.tgz
+npm install ../local-speech/localruntime-local-speech-0.1.0.tgz
 ```
 
 For plain HTML, copy `dist/index.js` into your site and import it directly. The ES module includes the worker, audio worklet and WebAssembly builds. Model files download separately. Importing the module makes no network requests.
@@ -114,7 +120,7 @@ Each `partial` replaces the current draft. Append each `result` once. The value 
 ## Files and timestamps
 
 ```ts
-import { Speech } from 'local-speech';
+import { Speech } from '@localruntime/local-speech';
 
 const result = await Speech.transcribe(file, {
   language: 'en',
@@ -134,7 +140,7 @@ Word times are in seconds from the start of the input. Both subtitle methods ret
 ### Detect a language
 
 ```ts
-import { Speech } from 'local-speech';
+import { Speech } from '@localruntime/local-speech';
 
 const detection = await Speech.detectLanguage(file, {
   language: ['ru', 'en'],
@@ -150,7 +156,7 @@ Detection loads only Silero VAD and TinyLID. Silence returns `null`. Omit `langu
 ### Large files and progress
 
 ```ts
-import { Speech } from 'local-speech';
+import { Speech } from '@localruntime/local-speech';
 
 const speech = new Speech({ language: ['ru', 'en'], quality: 'high' });
 speech.on('transcribing', ({ percent }) => console.log(Math.floor(percent)));
@@ -178,7 +184,7 @@ Click **Try sample** in the demo with **Vocabulary** empty, then enter `LocalSpe
 `Speech` downloads missing models on demand. Use `models.download()` to cache files in advance without starting the worker, initializing WebAssembly or opening the microphone.
 
 ```ts
-import { models } from 'local-speech';
+import { models } from '@localruntime/local-speech';
 
 const files = ['silero-vad', 'tinylid', 'tinypar', 'en'];
 await models.download(files, {
@@ -287,7 +293,7 @@ Read `speech.state` to track the session. Await `start()` before calling `stop()
 No account, API key or telemetry. Hugging Face and its download servers receive model requests and standard network metadata. To keep all requests on your own origin, run `npm run models -- en ru` from the repository. Serve the resulting `models/` directory as raw `.gz` files with `Content-Type: application/octet-stream` and no `Content-Encoding` header.
 
 ```ts
-import { Speech, models } from 'local-speech';
+import { Speech, models } from '@localruntime/local-speech';
 
 const options = { modelBaseUrl: '/models/' };
 await models.download(['silero-vad', 'tinypar', 'ru'], options);
