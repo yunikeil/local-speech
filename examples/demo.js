@@ -681,7 +681,6 @@ async function prepareSample() {
   const output = context.createMediaStreamDestination();
   samplePlayer = {source, stream:output.stream};
   source.connect(output);
-  source.connect(context.destination);
   source.onended = stopRecording;
   await context.resume();
   const file = await getSample();
