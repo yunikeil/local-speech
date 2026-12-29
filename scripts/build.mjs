@@ -15,7 +15,7 @@ const wasm = {
 // Ship one ESM file so a downstream bundler never needs to relocate a worker or WASM asset.
 await build({
   ...options, entryPoints: ['src/index.ts'], format: 'esm', outfile: 'dist/index.js',
-  banner: {js: '/*! Local Speech | Apache-2.0 | Includes TinyASR under Apache-2.0. See NOTICE. */'},
+  banner: {js: '/*! Local Speech | Includes TinyASR | Apache-2.0 | See README.md for credits. */'},
   plugins: [{
     name: 'inline-workers',
     setup(b) {

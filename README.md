@@ -4,7 +4,7 @@
 
 Written in TypeScript with zero runtime npm dependencies. [TinyASR](https://github.com/dkaraush/tinyasr) runs on the CPU in a Web Worker. Audio and transcripts stay on the device.
 
-[Try the demo](#try-the-demo) · [Install](#install) · [Live captions](#live-captions) · [Offline use](#offline-use) · [API](#api) · [Benchmarks](docs/benchmarks.md)
+[Try the demo](#try-the-demo) · [Install](#install) · [Live captions](#live-captions) · [Offline use](#offline-use) · [API](#api)
 
 Given a browser `File` or `Blob`, you can generate subtitles in three lines.
 
@@ -315,8 +315,41 @@ npm run models
 npm run test:browser
 ```
 
-The browser tests use Chrome with synthetic English and Russian recordings and a simulated microphone. They intercept Hugging Face requests with the verified files from `npm run models`. The demo itself does not need this command. Set `BROWSER_CHANNEL=msedge` to run the tests in Edge. See the [benchmark setup and limits](docs/benchmarks.md) for measurements on the included sample.
+The browser tests use Chrome with synthetic English and Russian recordings and a simulated microphone. They intercept Hugging Face requests with the verified files from `npm run models`. The demo itself does not need this command. Set `BROWSER_CHANNEL=msedge` to run the tests in Edge.
 
 ## License
 
-[Apache-2.0](LICENSE) · [Third-party notices and model credits](THIRD_PARTY.md)
+Copyright 2026 yunikeil. Licensed under [Apache-2.0](LICENSE).
+
+Local Speech includes the WebAssembly builds of [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) by dkaraush and contributors. We adapted its browser threading code. TinyASR and its [models](https://github.com/dkaraush/tinyasr/blob/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/README.md#license) use Apache-2.0.
+
+<details>
+<summary>Silero VAD (MIT)</summary>
+
+The browser downloads [Silero VAD](https://github.com/snakers4/silero-vad) separately for voice activity detection.
+
+```text
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>

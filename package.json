@@ -15,9 +15,7 @@
   },
   "files": [
     "dist",
-    "NOTICE",
-    "LICENSE",
-    "THIRD_PARTY.md"
+    "LICENSE"
   ],
   "keywords": [
     "speech-to-text",
