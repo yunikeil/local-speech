@@ -1,5 +1,138 @@
 # Local Speech
 
-Local speech recognition for browser applications in TypeScript.
+**Live speech recognition in the browser, in five lines of TypeScript.** Dictate, transcribe a file or export subtitles. Audio stays on the device. No account, API key, GPU or runtime npm dependencies.
 
-This branch follows a reconstructed timeline based on public TinyASR milestones. Author dates mark the upstream events.
+```ts
+import { Speech } from 'local-speech';
+
+const speech = new Speech({ language: 'en' });
+speech.on('partial', ({ text }) => console.log('Draft', text));
+speech.on('result', ({ text }) => console.log('Final', text));
+await speech.start(); // Call from a click or tap.
+```
+
+![Live captions from the sample recording with the network disabled](docs/demo.gif)
+
+[Try the demo locally](#run-the-demo) · [Examples](examples/) · [Performance](docs/benchmarks.md) · [Model sources](THIRD_PARTY.md)
+
+## Run the demo
+
+Use Node.js 24 for development. A browser application only needs the built ESM module.
+
+```sh
+npm ci
+npm test
+npm run demo
+```
+
+Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again. The same server hosts [voice notes and commands](http://127.0.0.1:4173/examples/dictation.html).
+
+The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus the detector and VAD. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
+
+## Install a local build
+
+```sh
+npm pack
+# In your application
+npm install /path/to/local-speech-0.1.0.tgz
+```
+
+For plain HTML or a CDN, serve `dist/index.js` at a URL you control. It contains the worker, worklet and WASM builds. No separate asset imports or bundler plugins are required.
+
+```html
+<input id="audio" type="file" accept="audio/*">
+<pre id="output"></pre>
+<script type="module">
+  import { Speech } from './dist/index.js';
+  document.querySelector('#audio').onchange = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const result = await Speech.transcribe(file, { language: 'auto' });
+    document.querySelector('#output').textContent = result.text;
+  };
+</script>
+```
+
+## Microphone and MediaStream
+
+```ts
+const speech = new Speech({ language: 'ru', threads: 'auto' });
+const unsubscribe = speech.on('progress', ({ file, percent, cached }) => {
+  console.log(file, Math.round(percent), cached);
+});
+speech.on('error', ({ code, message }) => console.error(code, message));
+
+await speech.prepare(); // Optional. Does not request microphone access.
+await speech.start();   // Or await speech.start(existingMediaStream).
+
+// In a later click handler
+const transcript = await speech.stop();
+console.log(transcript.text, transcript.words);
+unsubscribe();
+speech.dispose();
+```
+
+- Replace the draft on every `partial`. Append each `result` once. The transcript returned by `stop()` contains the whole recording, including the final phrase.
+- `start(stream)` reads the first live audio track. The caller retains the stream. With no argument, Local Speech owns the microphone and releases it on stop, disposal or failure.
+- Await `start()` before `stop()`. Use `dispose()` to cancel pending work immediately. It is safe to call twice. Create another instance to use speech again after disposal.
+- A single instance handles one operation at a time. Reuse it for multiple recordings or files. Starting an overlapping operation rejects with `BUSY`.
+
+## Files and captions
+
+```ts
+const speech = new Speech({ language: 'auto' });
+try {
+  const result = await speech.transcribe(file); // File or Blob
+  console.log(result.language, result.words[0]); // { text, start, end }, seconds
+  const srt = new Blob([result.toSRT()], { type: 'application/x-subrip' });
+  const vtt = new Blob([result.toVTT()], { type: 'text/vtt' });
+} finally {
+  speech.dispose();
+}
+```
+
+`Speech.transcribe(file, options)` is shorthand for one file and releases resources automatically. The standalone exports `toSRT(words)` and `toVTT(words)` accept edited timestamps. The browser decodes the complete file into memory before the worker processes chunks. Supported codecs and practical recording lengths depend on the browser and available memory. For long live sessions use a stream.
+
+## Options and events
+
+| Option | Default | Behavior |
+| --- | --- | --- |
+| `language` | `'auto'` | TinyLID chooses one language per input. Import `languages` for explicit codes and writing variants. |
+| `threads` | `'auto'` | Select up to four CPU threads automatically, or request 1–16. Read `speech.threads` after preparation. |
+| `modelBaseUrl` | Pinned TinyASR repository | Set a directory such as `'/models/'` to host the weights yourself. |
+| `cache` | `true` | Use browser Cache Storage if available. Set to false to skip persistent reads and writes. |
+
+| Event | Payload |
+| --- | --- |
+| `partial`, `result` | `{ text, words, language }` draft or finalized segment |
+| `speechstart`, `speechend` | `{ at }` live recognition boundaries, seconds from the beginning of the stream |
+| `language` | `{ language }` selected recognizer code |
+| `progress` | `{ file, loaded, total, percent, cached }` per model file in bytes, percent from 0 to 100 |
+| `level` | `{ rms }` microphone or stream amplitude |
+| `error` | `SpeechError` emitted on processing failures. Catch rejected methods as well. |
+
+`on` returns an unsubscribe function. `off(event, handler)` also removes a handler. `state` reports the current lifecycle stage. Inspect the exported TypeScript types for all states and error codes.
+
+## Language, privacy and offline use
+
+[TinyASR](https://github.com/dkaraush/tinyasr) provides streaming and full-context file recognition, punctuation, timed words, Silero VAD and end-of-turn detection. The upstream project lists 75 languages and script variants. The menu exposes additional regional and writing options. English, Russian and Ukrainian share one 31.9 MiB download. The VAD adds 1.85 MiB and automatic language identification adds 3.70 MiB.
+
+With `auto`, `prepare()` loads the detector and VAD. The first detected language then selects a pack. Live detection uses a three-second window and replays the buffered audio. Short recordings are checked at stop. Silence can produce an empty transcript. Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
+
+Importing the library makes no requests. The default configuration retrieves model files from GitHub over HTTPS. The host can see the requested pack and ordinary network metadata. Audio and transcripts never go to that host. For deployments without third-party requests, copy the downloaded `models/` directory to your own origin and set `modelBaseUrl`. Serve the original `.gz` bytes as `application/octet-stream` without `Content-Encoding: gzip`. File integrity is checked against the pinned Git blob IDs. A browser can evict cached files. An offline page reload also requires your application to cache its own HTML and scripts.
+
+Use HTTPS or localhost with WebAssembly SIMD, Web Audio, Web Crypto, Blob workers, and DecompressionStream. Microphone access requires permission and AudioWorklet. Multiple threads require cross-origin isolation, typically `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. On other pages recognition uses one thread. The SDK registers no service worker and changes no HTTP headers. Restrictive CSPs must allow the worker/worklet Blob URLs, WASM execution and model origin.
+
+## Development
+
+```sh
+npm test
+npm run models
+npm run test:browser
+```
+
+The browser suite uses installed Chrome by default. Set `BROWSER_CHANNEL=msedge` to test installed Edge. It uses synthetic WAV fixtures and a browser test microphone. No physical input is recorded. See [measurements and test limits](docs/benchmarks.md).
+
+The internal [Engine interface](src/engine.ts) accepts mono 16 kHz audio and emits timed segments. Additional engines can implement that interface inside the worker. TinyASR is the only engine shipped.
+
+[Apache-2.0](LICENSE) · [Third-party notices](THIRD_PARTY.md)
