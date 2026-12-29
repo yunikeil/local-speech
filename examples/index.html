@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f6f1">
+    <meta name="description" content="Transcribe speech in your browser with Local Speech. Use your microphone, open an audio file, or try a sample.">
+    <title>Local Speech — Speech to text in your browser</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a class="wordmark" href="./" aria-label="Local Speech home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span>Local Speech</span>
+        </a>
+        <a class="source-link" href="./demo.js">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/>
+          </svg>
+          Source code <span aria-hidden="true">↗</span>
+        </a>
+      </header>
+
+      <main>
+        <section class="intro" aria-labelledby="page-title">
+          <div>
+            <p class="eyebrow"><span aria-hidden="true"></span> In-browser speech recognition</p>
+            <h1 id="page-title">Speech to text.<br> <em>Right here.</em></h1>
+          </div>
+          <div class="intro-copy">
+            <p>Record, open an audio file, or try the sample. Your audio is processed on this device.</p>
+            <div class="connection"><span id="connection-dot" class="connection-dot" aria-hidden="true"></span><span id="connection">Checking network</span></div>
+          </div>
+        </section>
+
+        <div class="workspace">
+          <section class="panel input-panel" id="input-panel" aria-labelledby="input-heading">
+            <div class="panel-header">
+              <h2 id="input-heading">Audio input</h2>
+              <label class="language">
+                <span>Language</span>
+                <select id="language" disabled>
+                  <option value="auto">Auto-detect</option>
+                </select>
+              </label>
+            </div>
+            <div class="signal" id="signal">
+              <div class="signal-caption">
+                <span><i id="signal-light" aria-hidden="true"></i><span id="signal-label">No input</span></span>
+                <span id="record-time" hidden>00:00</span>
+              </div>
+              <canvas id="waveform" width="520" height="104" aria-hidden="true"></canvas>
+            </div>
+            <div class="input-actions">
+              <button type="button" class="button button-primary" id="record" disabled>
+                <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="2.8" width="6" height="12" rx="3"/><path d="M5 11c0 3.9 3.1 7 7 7s7-3.1 7-7m-7 7v3.2m-3 0h6"/>
+                </svg>
+                <span id="record-text">Record</span>
+              </button>
+              <button type="button" class="button button-dark" id="open-file" disabled>
+                <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>
+                </svg>
+                Open file
+              </button>
+              <button type="button" class="button button-dark" id="sample" aria-label="Try the built-in English sample" disabled>
+                <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 5a.7.7 0 0 0-1 .6v12.8a.7.7 0 0 0 1 .6l10.1-6.4a.7.7 0 0 0 0-1.2L8 5Z"/>
+                </svg>
+                Try sample
+              </button>
+              <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm,.opus" hidden>
+            </div>
+            <div class="model-status">
+              <div class="model-status-line">
+                <span class="model-dot" id="model-dot" aria-hidden="true"></span>
+                <span id="model-message" role="status">Starting demo…</span>
+              </div>
+              <div id="download" class="download" hidden>
+                <progress id="download-bar" aria-label="Model download"></progress>
+                <span id="download-message"></span>
+              </div>
+            </div>
+            <p class="notice" id="error" role="alert" hidden></p>
+            <noscript><p class="notice">Enable JavaScript to run the speech engine.</p></noscript>
+          </section>
+
+          <section class="panel transcript-panel" aria-labelledby="transcript-heading">
+            <div class="panel-header">
+              <h2 id="transcript-heading">Transcript</h2>
+              <span class="transcript-state" id="transcript-state" role="status">Ready for audio</span>
+            </div>
+            <div class="transcript-body" id="transcript-body">
+              <div id="placeholder" class="placeholder">
+                <svg width="40" height="43" viewBox="0 0 40 43" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 4h15a3 3 0 0 1 3 3v26m-9 6H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3h15a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3Z"/>
+                  <path d="M11 18h9m-9 6h9m-9 6h6"/>
+                </svg>
+                <p id="placeholder-text">Your transcript will appear here.</p>
+              </div>
+              <div class="transcript-content" id="transcript-content" role="group" aria-label="Transcript text" tabindex="0" hidden>
+                <p id="transcript-text" dir="auto"></p>
+                <p id="partial-text" class="partial-text" dir="auto"></p>
+              </div>
+            </div>
+            <div class="transcript-footer">
+              <button type="button" class="button button-light" id="copy" disabled>
+                <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+                </svg>
+                <span id="copy-label">Copy text</span>
+              </button>
+              <div class="caption-buttons" role="group" aria-label="Download captions">
+                <button type="button" class="button button-light" id="srt" disabled aria-label="Download SRT captions">SRT <span aria-hidden="true">↓</span></button>
+                <button type="button" class="button button-light" id="vtt" disabled aria-label="Download VTT captions">VTT <span aria-hidden="true">↓</span></button>
+              </div>
+              <span class="visually-hidden" id="export-message" role="status"></span>
+            </div>
+          </section>
+        </div>
+
+        <section class="benchmark" aria-labelledby="benchmark-heading">
+          <div class="benchmark-intro">
+            <div class="benchmark-icon" aria-hidden="true">
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 16a9 9 0 1 1 18 0v2H3v-2Zm9 0 4-5m-4-4v1m-6 4 1 1m10 0 1-1"/>
+              </svg>
+            </div>
+            <div>
+              <h2 id="benchmark-heading">Benchmark this device</h2>
+              <p>Time transcription of the English sample after the model loads.</p>
+            </div>
+          </div>
+          <div class="benchmark-actions">
+            <p id="benchmark-result" role="status" hidden></p>
+            <button type="button" class="button button-light" id="benchmark" disabled>Run benchmark</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <a href="./dictation.html">Try voice notes and commands ↗</a>
+        <span>Model files may download on first use.</span>
+      </footer>
+    </div>
+    <script type="module" src="./demo.js"></script>
+  </body>
+</html>

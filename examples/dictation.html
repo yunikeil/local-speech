@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice notes · Local Speech</title>
+<link rel="stylesheet" href="./styles.css">
+<style>
+  main { width:min(660px,90%); margin:6vh auto; }
+  textarea { width:100%; min-height:12rem; padding:1rem; border:1px solid var(--line); border-radius:12px; font:inherit; }
+  #draft { color:var(--green); min-height:2em; }
+  #reply { padding:1rem; border-radius:12px; background:#e4eedf; }
+  #actions { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; }
+  h1 { font-size:clamp(2rem,7vw,4rem); margin-block:2rem; }
+</style>
+<main>
+  <a href="./">← Local Speech</a>
+  <h1>Voice notes.</h1>
+  <p>Dictate in English. Say “new line”, “count words” or “what time is it” as a separate phrase. Commands run locally.</p>
+  <textarea id="notes" aria-label="Voice notes" placeholder="Type here or dictate at the cursor."></textarea>
+  <p id="draft"></p>
+  <div id="actions"><button id="toggle" class="button button-dark">Start dictation</button>
+    <label><input id="commands" type="checkbox" checked> Voice commands</label></div>
+  <p id="reply" role="status">Ready</p>
+</main>
+<script type="module">
+  import { Speech } from '../dist/index.js';
+  const get = id => document.getElementById(id);
+  const notes = get('notes'), draft = get('draft'), reply = get('reply'), toggle = get('toggle');
+  const speech = new Speech({
+    language: 'en', modelBaseUrl: ['localhost','127.0.0.1'].includes(location.hostname) ? '../models/' : undefined
+  });
+  const commands = new Map([
+    ['new line', () => insert('\n')],
+    ['count words', () => reply.textContent = (notes.value.match(/\S+/g)?.length ?? 0) + ' words'],
+    ['what time is it', () => reply.textContent = new Date().toLocaleTimeString()]
+  ]);
+  function insert(text) {
+    const space = /\S$/.test(notes.value.slice(0,notes.selectionStart)) && text !== '\n';
+    notes.setRangeText((space ? ' ' : '') + text, notes.selectionStart, notes.selectionEnd, 'end');
+  }
+  speech.on('partial', ({text}) => draft.textContent = text);
+  speech.on('result', ({text}) => {
+    draft.textContent = '';
+    const action = commands.get(text.toLowerCase().replace(/[^a-z ]/g,'').trim());
+    if (get('commands').checked && action) action();
+    else insert(text);
+  });
+  speech.on('error', error => {
+    reply.textContent = error.message;
+    toggle.textContent = 'Start dictation';
+    toggle.disabled = false;
+  });
+  toggle.onclick = async () => {
+    toggle.disabled = true;
+    try {
+      if (speech.state === 'listening') {
+        await speech.stop();
+        toggle.textContent = 'Start dictation';
+        draft.textContent = '';
+      } else {
+        reply.textContent = 'Preparing…';
+        await speech.start();
+        reply.textContent = 'Listening';
+        toggle.textContent = 'Stop dictation';
+      }
+    } catch (error) { reply.textContent = error.message; }
+    finally { toggle.disabled = false; }
+  };
+  window.addEventListener('pagehide', () => speech.dispose());
+</script>
+</html>
