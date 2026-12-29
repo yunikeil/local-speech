@@ -55,7 +55,7 @@ function setMode(nextMode) {
   const recording = mode === "recording";
   ui.record.disabled = !idle && !recording;
   ui.record.toggleAttribute("data-recording", recording || mode === "stopping");
-  ui["record-text"].textContent = recording ? "Stop recording" : mode === "stopping" ? "Finishing…" : "Record";
+  ui.record.textContent = recording ? "Stop recording" : mode === "stopping" ? "Finishing…" : "Record";
   ui["open-file"].disabled = !idle;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle || ui["browser-language"].checked;
@@ -104,15 +104,6 @@ function drawWaveform() {
   const count = Math.max(1, Math.min(samples.length, Math.floor(width / (4 * devicePixelRatio))));
   const step = width / count;
   waveContext.fillStyle = "black";
-  // At rest, show a row of evenly spaced ticks instead of simulated audio.
-  if (!samples.some(Boolean)) {
-    const ticks = Math.max(10, Math.round(count / 10) * 10);
-    for (let i = 0; i <= ticks; i++) {
-      const h = Math.round((i % 10 === 0 ? 18 : i % 5 === 0 ? 10 : 4) * devicePixelRatio);
-      waveContext.fillRect(Math.round(i * (width - 1) / ticks), Math.round((height - h) / 2), 1, h);
-    }
-    return;
-  }
   const bar = Math.max(1, Math.round(step * .48));
   for (let i = 0; i < count; i++) {
     const first = Math.floor(i * samples.length / count);
@@ -768,7 +759,7 @@ inputPanel.addEventListener("drop", (event) => {
 if (location.hostname === "yunikeil.github.io") {
   const source = document.querySelector(".source-link");
   source.href = "https://github.com/yunikeil/local-speech";
-  source.textContent = "GitHub ↗";
+  source.textContent = "GitHub";
 }
 window.addEventListener("online", updateConnection);
 window.addEventListener("offline", updateConnection);

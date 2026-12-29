@@ -18,7 +18,6 @@
 :root {
   font: 16px/1.5 Inter, "Helvetica Neue", Arial, sans-serif;
   letter-spacing: -.012em;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   color: black;
   background: white;
   accent-color: black;
@@ -46,7 +45,7 @@ a, button, input {
 button, a { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: default; opacity: 1; -webkit-text-fill-color: currentColor; }
 :focus-visible { outline: 2px solid black; outline-offset: 4px; }
-a:hover, button:not(.button):enabled:hover {
+a:hover, button:not(#record):enabled:hover {
   text-decoration: underline;
   text-underline-offset: .25em;
 }
@@ -59,24 +58,7 @@ svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; s
   font-size: 15px;
 }
 .summary, #model-list li { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-h1 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: clamp(28px, 8vw, 36px);
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -.048em;
-}
-h1 svg { width: 1em; height: 1em; stroke-width: 3.5; }
-h1 span {
-  border: 1px solid;
-  border-radius: 4px;
-  padding: 3px 6px;
-  font: 500 11px/1.2 Inter, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-}
+h1 { font-size: clamp(26px, 7vw, 32px); font-weight: 600; letter-spacing: -.035em; line-height: 1.2; }
 .language-settings { display: flex; align-items: center; gap: 0 24px; flex-wrap: wrap; margin-top: 16px; }
 #language, #browser-option { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .workspace label { display: flex; align-items: center; cursor: pointer; gap: 8px; min-height: 44px; }
@@ -120,27 +102,14 @@ h1 span {
 #threshold-presets button[aria-pressed="true"] { color: white; background: black; }
 #threshold-presets button:focus-visible { outline-offset: 2px; }
 .actions, .exports, nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.actions { justify-content: flex-start; gap: 16px; margin-top: 20px; }
+.actions { justify-content: flex-start; gap: 28px; }
 .meter { margin: 16px 0 24px; font-size: 14px; }
 .meter-label { display: flex; gap: 18px; align-items: baseline; margin-top: 6px; }
 #level { margin-left: auto; }
 canvas { display: block; width: 100%; height: 72px; }
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-weight: 530;
-  white-space: nowrap;
-}
-.primary, .button:enabled:hover { color: white; background: black; }
-.primary:enabled:hover { color: black; background: white; }
-#record { padding-inline: 24px; border: 1px solid black; }
-#record::before { content: ""; height: 9px; width: 9px; border-radius: 50%; background: currentColor; }
-#record[data-recording]::before { border-radius: 0; }
+.actions button { min-height: 44px; white-space: nowrap; }
+#record { padding: 0 24px; color: white; background: black; border: 1px solid black; border-radius: 4px; }
+#record:enabled:hover { color: black; background: white; }
 .actions:has(#record[data-recording]) #open-file, .actions:has(#record[data-recording]) #sample { display: none; }
 .panel-top, .panel-top button, [role=option] { display: flex; align-items: center; justify-content: center; }
 [popover] {
@@ -176,11 +145,11 @@ canvas { display: block; width: 100%; height: 72px; }
 #no-match { padding: 18px; text-align: center; }
 #storage { margin-top: 30px; }
 .summary { border-bottom: 1px solid; padding-bottom: 10px; font-weight: 570; }
-#model-title { font-size: 17px; font-weight: 610; letter-spacing: -.035em; margin: 0; }
+#model-title { font-size: 16px; font-weight: 600; margin: 0; }
 #model-list { list-style: none; margin: 10px 0 0; padding: 0; }
 #model-list li { gap: 14px; min-height: 38px; }
 .model-name { margin-right: auto; overflow-wrap: anywhere; }
-#level, #record-time, .model-size, #model-total, .timed time { font: 14px/1.4 var(--mono); letter-spacing: 0; white-space: nowrap; }
+#level, #record-time, .model-size, #model-total, .timed time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #model-total { font-weight: 600; }
 #model-list button { display: grid; place-items: center; flex: none; width: 32px; height: 34px; border-radius: 50%; }
 #model-list svg { width: 16px; height: 16px; }
@@ -218,10 +187,8 @@ nav { font-size: 13px; gap: 24px; font-weight: 500; }
 @media (max-width: 540px) {
   .workspace { padding-top: 7svh; font-size: 14px; }
   .language-settings { margin-top: 8px; column-gap: 18px; }
-  .actions { gap: 10px; }
-  .button { padding-inline: 6px; gap: 6px; }
-  #record { padding-inline: 12px; }
-  .button svg { width: 16px; }
+  .actions { gap: clamp(16px, 5vw, 24px); }
+  #record { padding-inline: 18px; }
   #picker { inset-inline: max(12px, (100% - 360px) / 2) auto; }
   #storage { margin-top: 20px; }
   .preferences { column-gap: 16px; }
@@ -233,8 +200,7 @@ nav { font-size: 13px; gap: 24px; font-weight: 500; }
   .language-choice { gap: 6px; }
   .workspace { font-size: 13px; }
   .workspace, #threshold-panel { width: calc(100% - 32px); }
-  .button svg { display: none; }
-  #record { padding-inline: 10px; }
+  #record { padding-inline: 14px; }
   #model-list li { gap: 8px; }
   .model-size { font-size: 13px; }
   .meter-label { gap: 10px; }

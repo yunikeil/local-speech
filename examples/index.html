@@ -12,14 +12,7 @@
 </head>
 <body>
   <main class="workspace" id="input-panel">
-    <header>
-      <h1>
-        <svg viewBox="0 0 36 36" aria-hidden="true">
-          <path d="M3 15v6m6-12v18m6-24v30m6-21v12m6-17v22m6-15v8"/>
-        </svg>
-        Local Speech <span>Demo</span>
-      </h1>
-    </header>
+    <h1>Local Speech Demo</h1>
     <div class="language-settings">
       <div class="language-choice">
         <button id="language" value="auto" popovertarget="picker" disabled>
@@ -61,19 +54,9 @@
       </div>
     </div>
     <div class="actions">
-      <button id="record" class="button primary" disabled>
-        <span id="record-text">Record</span>
-      </button>
-      <button id="open-file" class="button" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l2.5-8h17L20 19H3Z"/>
-        </svg>
-        Open file
-      </button>
-      <button id="sample" class="button" aria-label="Try the built-in English sample" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>
-        Try sample
-      </button>
+      <button id="record" disabled>Record</button>
+      <button id="open-file" disabled>Open file</button>
+      <button id="sample" aria-label="Try the built-in English sample" disabled>Try sample</button>
       <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm,.opus" hidden>
     </div>
     <div class="preferences">
@@ -145,7 +128,7 @@
     <p id="benchmark-result" role="status" hidden></p>
     <nav aria-label="More">
       <button id="benchmark" title="Time the sample on this device" disabled>Benchmark</button>
-      <a class="source-link" href="./demo.js">Demo source ↗</a>
+      <a class="source-link" href="./demo.js">Demo source</a>
     </nav>
     <p id="connection" role="status" hidden>Offline</p>
   </footer>
