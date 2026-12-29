@@ -27,6 +27,27 @@ export async function listCachedModels(modelBaseUrl?: string | URL) {
     }));
 }
 
+async function withModelLock<T>(url: string, operation: () => Promise<T>): Promise<T> {
+  return globalThis.navigator?.locks
+    ? navigator.locks.request(cacheName + ':' + url, operation)
+    : operation();
+}
+
+/** Delete one pack or all known models for this directory and revision. */
+export async function deleteCachedModels(modelBaseUrl?: string | URL, file?: string): Promise<void> {
+  const base = modelDirectory(modelBaseUrl);
+  if (file !== undefined && (typeof file !== 'string' || !Object.hasOwn(manifest, file)))
+    throw new SpeechError('OPTIONS', 'Unknown model file');
+  if (!globalThis.caches) throw new SpeechError('UNSUPPORTED', 'Cache storage unavailable');
+  if (!await caches.has(cacheName)) return;
+  const store = await caches.open(cacheName);
+  const files = file === undefined ? Object.keys(manifest) : [file];
+  await Promise.all(files.map(name => {
+    const url = new URL(name, base).href;
+    return withModelLock(url, () => store.delete(url));
+  }));
+}
+
 export async function inflate(data: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).arrayBuffer();
@@ -52,9 +73,7 @@ export class Models {
   async read(file: string): Promise<ArrayBuffer> {
     const url = new URL(file, this.base).href;
     // Concurrent workers may need the same file before the first cache write finishes.
-    if (this.cache && globalThis.navigator?.locks) {
-      return navigator.locks.request(cacheName + ':' + url, () => this.readFile(file, url));
-    }
+    if (this.cache) return withModelLock(url, () => this.readFile(file, url));
     return this.readFile(file, url);
   }
 

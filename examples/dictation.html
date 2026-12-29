@@ -15,14 +15,18 @@
     <p id="draft" dir="auto"></p>
     <div class="actions">
       <button id="toggle" class="button primary">Start dictation</button>
-      <label><input id="commands" type="checkbox" checked>Voice commands</label>
+      <label><input id="commands" type="checkbox" checked autocomplete="off">Voice commands</label>
     </div>
     <p id="reply" role="status"></p>
   </main>
   <footer><nav><a href="./">← Local Speech</a></nav></footer>
 <script type="module">
   import { Speech } from '../dist/index.js';
+  import { readSettings, saveSettings } from './settings.js';
   const get = id => document.getElementById(id);
+  const voiceCommands = get('commands');
+  voiceCommands.checked = readSettings().voiceCommands !== false;
+  voiceCommands.addEventListener('change', () => saveSettings({voiceCommands: voiceCommands.checked}));
   const notes = get('notes'), draft = get('draft'), reply = get('reply'), toggle = get('toggle');
   const speech = new Speech({
     language: 'en', modelBaseUrl: ['localhost','127.0.0.1'].includes(location.hostname) ? '../models/' : undefined
@@ -40,7 +44,7 @@
   speech.on('result', ({text}) => {
     draft.textContent = '';
     const action = commands.get(text.toLowerCase().replace(/[^a-z ]/g,'').trim());
-    if (get('commands').checked && action) action();
+    if (voiceCommands.checked && action) action();
     else insert(text);
   });
   speech.on('error', error => {

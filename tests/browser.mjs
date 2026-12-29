@@ -144,6 +144,8 @@ try {
         await page.waitForFunction(() => Number(document.querySelector('#level').getAttribute('aria-valuenow')) > -60);
         assert(await page.locator('#second-pass').isDisabled());
         assert(await page.locator('#threshold').isDisabled());
+        assert(await page.locator('#clear-models').isDisabled());
+        assert(await page.locator('#model-list button').first().isDisabled());
         await page.getByText('Detecting language…', {exact:true}).waitFor();
         await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('Possible match'));
         await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('English ·'));
@@ -346,8 +348,81 @@ try {
       }
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       console.log('Language search and cached model list OK');
+      const reloadDemo = async () => {
+        await page.reload();
+        await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      };
+      await page.uncheck('#second-pass');
+      await page.check('#timestamps');
+      await page.click('#threshold');
+      await page.click('#threshold-presets button[value="75"]');
+      await reloadDemo();
+      assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
+      assert.equal(await page.locator('#threshold-label').innerText(), '75%');
+      assert(await page.locator('#timestamps').isChecked());
+      assert(!await page.locator('#second-pass').isChecked());
+      await page.click('#threshold');
+      await page.locator('#threshold-range').press('ArrowRight');
+      await page.keyboard.press('Escape');
+      await page.click('#language');
+      await page.fill('#search','ru');
+      await page.keyboard.press('Enter');
+      await reloadDemo();
+      assert.equal(await page.locator('#language-label').innerText(), 'Russian');
+      assert(await page.locator('#language').isEnabled());
+      assert(!await page.locator('#browser-language').isChecked());
+      if (isolated) {
+        await page.check('#browser-language');
+        await reloadDemo();
+        assert(await page.locator('#browser-language').isChecked());
+        assert(await page.locator('#language').isDisabled());
+        await page.uncheck('#browser-language');
+      } else {
+        await page.click('#language');
+        await page.click('#choice-auto');
+      }
+      assert.equal(await page.locator('#threshold-label').innerText(), '76%');
+      console.log('Reload preserves language mode, threshold, timestamps and second pass');
+      await page.evaluate(async () => {
+        const store = await caches.open((await caches.keys()).find(key => key.startsWith('local-speech-')));
+        await store.put('/elsewhere/tinylid.bin.gz', new Response('other directory'));
+        await store.put('/models/other.txt', new Response('unrelated'));
+      });
+      page.once('dialog', dialog => dialog.dismiss());
+      await page.click('#clear-models');
+      assert.equal(await page.locator('#model-list li').count(), 4);
+      const removePack = page.getByRole('button', {name:'Delete English, Russian, Ukrainian'});
+      page.once('dialog', dialog => dialog.accept());
+      await removePack.click();
+      await removePack.waitFor({state:'detached'});
+      await page.waitForFunction(() => !document.querySelector('#clear-models').disabled);
+      assert.equal(await page.locator('#model-list li').count(), 3);
+      await reloadDemo();
+      assert.equal(await page.locator('#model-list li').count(), 3);
+      page.once('dialog', dialog => dialog.accept());
+      await page.click('#clear-models');
+      await page.getByText('No models saved in this browser.').waitFor();
+      await reloadDemo();
+      assert(!await page.locator('#clear-models').isVisible());
+      assert.equal(await page.locator('#threshold-label').innerText(), '76%');
+      assert(await page.locator('#timestamps').isChecked());
+      assert(!await page.locator('#second-pass').isChecked());
+      assert.deepEqual(await page.evaluate(async () => {
+        const {listCachedModels} = await import('/dist/index.js');
+        return Promise.all([listCachedModels('/models'), (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
+          (await caches.match('/models/other.txt')).text()]);
+      }), [[], 'other directory', 'unrelated']);
+      assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+      await page.click('#sample');
+      await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
+      await page.locator('#model-list li').nth(3).waitFor();
+      console.log('Scoped single and bulk model deletion, cancellation and on-demand download OK');
       if (!isolated) {
         await page.goto(server.url + '/examples/dictation.html');
+        await page.uncheck('#commands');
+        await page.reload();
+        assert(!await page.locator('#commands').isChecked());
         await page.click('#toggle');
         await page.waitForFunction(() => document.querySelector('#reply').textContent === 'Listening');
         await page.waitForFunction(() => document.querySelector('#notes').value.length > 3);

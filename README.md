@@ -31,13 +31,17 @@ On page load, the demo prepares Silero VAD, TinyLID, TinyPar and the speech pack
 
 **Browser language** starts checked when the browser locale is supported. This locks the language picker and skips speech language detection. Clear the checkbox to switch to **Auto-detect** (TinyLID) and unlock manual selection. Unsupported browser locales start in automatic mode. The English sample and benchmark leave your selection unchanged.
 
-In **Auto-detect**, click **51%** to set the minimum confidence for an early live decision. Use the slider or choose 51%, 75% or 85%. Lower values can start recognition sooner but can also select the wrong language. The next recording uses your setting. Reloading restores 51%.
+In **Auto-detect**, click the percentage (51% by default) to set the minimum confidence for an early live decision. Use the slider or choose 51%, 75% or 85%. Lower values can start recognition sooner but can also select the wrong language. The next recording uses your setting.
+
+The demo remembers your language mode, manual language, confidence threshold, **Second pass**, **Show timestamps** and **Voice commands** in `localStorage`. Audio, transcripts and notes stay out of these preferences. If storage is blocked, the controls still work for the current page.
 
 The microphone meter displays the incoming waveform, digital level in dB relative to full scale and elapsed time. It starts when audio arrives, even if the model is still loading. **Second pass** is checked in the demo. **Show timestamps** adds a start time to each phrase. Toggle it during or after transcription without running the recognizer again. Copy text and subtitle exports use the final transcript independently of this display setting.
 
 The preload is specific to the demo. Importing the SDK makes no requests. To use the browser language in your own app, import `languageForLocale` and pass `languageForLocale(navigator.language) ?? 'auto'` as the `language` option.
 
 Search by name, local spelling or language code in the language picker. For example, `Russian`, `русский` and `ru` all select the same language. The **Downloaded models** list updates automatically and shows each file’s compressed size and the total for this browser. Shared packs appear as one row.
+
+Use the trash icon to delete one file or **Delete all** to clear the listed models. Deleting a shared pack affects every language in its row. After deletion the demo only preloads complete sets of cached models. Starting recognition downloads any missing files it needs. Deletion leaves your settings and the current transcript intact.
 
 The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus TinyLID, Silero VAD and TinyPar. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
 
@@ -161,6 +165,8 @@ When the top two scores differ by at most five percentage points and the second 
 Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
 
 Use `await listCachedModels(modelBaseUrl)` from `local-speech` to inspect the current revision in Cache Storage. Pass the same model directory as the recognizer or omit it for the default. Each entry contains `{ file, size, languages }`, with compressed bytes and the language codes that use that file. Detector files have no language codes. Listing reads cache keys without downloading or decompressing models. If the browser blocks storage, the promise rejects.
+
+Call `await deleteCachedModels(modelBaseUrl, file)` with a filename from the list to remove one model. Omit `file` to clear known models in that directory for the current revision. Dispose of active recognizers first to release their in-memory copies and stop pending downloads.
 
 Importing the library makes no requests. The default configuration retrieves model files from GitHub over HTTPS. The host can see the requested pack and ordinary network metadata. Audio and transcripts never go to that host. For deployments without third-party requests, copy the downloaded `models/` directory to your own origin and set `modelBaseUrl`. Serve the original `.gz` bytes as `application/octet-stream` without `Content-Encoding: gzip`. File integrity is checked against the pinned Git blob IDs. A browser can evict cached files. An offline page reload also requires your application to cache its own HTML and scripts.
 

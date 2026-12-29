@@ -1,3 +1,5 @@
+import { readSettings, saveSettings } from "./settings.js";
+
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
 const modelBaseUrl = ["127.0.0.1", "localhost"].includes(location.hostname)
   ? new URL("../models/", import.meta.url).href
@@ -8,6 +10,9 @@ const waveContext = ui.waveform.getContext("2d");
 let Speech;
 let languages;
 let listCachedModels;
+let deleteCachedModels;
+let cachedModels = [];
+let preloadCachedOnly = false;
 let browserLanguage;
 const sessions = new Map();
 let speech;
@@ -39,6 +44,7 @@ function setMode(nextMode) {
   ui.threshold.disabled = !idle;
   ui["second-pass"].disabled = !idle;
   ui["browser-language"].disabled = !idle || !browserLanguage;
+  for (const button of ui.storage.querySelectorAll("button")) button.disabled = !idle;
   if (!idle && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   if (!idle && ui["threshold-panel"].matches(":popover-open")) ui["threshold-panel"].hidePopover();
   ui.benchmark.disabled = !idle;
@@ -241,6 +247,7 @@ function selectLanguage(code, useBrowser = false) {
   if (useBrowser && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   clearError();
   if (mode === "idle") {
+    saveSettings({language: useBrowser ? "browser" : code});
     ui["benchmark-result"].hidden = true;
     if (code === "auto" || code === browserLanguage) preload(code);
   }
@@ -324,6 +331,28 @@ function setupLanguages() {
   });
 }
 
+async function removeModels(file, name) {
+  if (mode !== "idle") return;
+  const target = file ? name : "all downloaded models";
+  if (!confirm("Delete " + target + " from this browser? Models will download again when needed.")) return;
+  setMode("deleting");
+  clearError();
+  // Stop background downloads and release any in-memory copies before deleting.
+  for (const instance of sessions.values()) instance.dispose();
+  sessions.clear();
+  speech = undefined;
+  try {
+    await deleteCachedModels(modelBaseUrl, file);
+    preloadCachedOnly = true;
+    saveSettings({preloadCachedOnly});
+  } catch (error) {
+    showError(error);
+  } finally {
+    await updateModels();
+    setMode("idle");
+  }
+}
+
 let storageCheck = 0;
 async function updateModels() {
   const check = ++storageCheck;
@@ -333,6 +362,7 @@ async function updateModels() {
   try {
     const models = await listCachedModels(modelBaseUrl);
     if (check !== storageCheck) return;
+    cachedModels = models;
     const detectors = {"silero_vad.onnx.gz":"Silero VAD", "tinylid.bin.gz":"TinyLID", "tinypar.tpar.gz":"TinyPar"};
     models.sort((a, b) => Number(!!detectors[b.file]) - Number(!!detectors[a.file]));
     list.replaceChildren(...models.map(({file, size, languages: codes}) => {
@@ -343,14 +373,22 @@ async function updateModels() {
       name.textContent = detectors[file] || labels.join(", ") || file;
       const weight = document.createElement("span");
       weight.textContent = bytesLabel(size);
-      row.append(name, weight);
+      const remove = ui["delete-model"].content.firstElementChild.cloneNode(true);
+      remove.title = "Delete " + name.textContent;
+      remove.setAttribute("aria-label", remove.title);
+      remove.disabled = mode !== "idle";
+      remove.addEventListener("click", () => removeModels(file, name.textContent));
+      row.append(name, weight, remove);
       return row;
     }));
     total.textContent = bytesLabel(models.reduce((n, m) => n + m.size, 0));
+    ui["clear-models"].hidden = !models.length;
     message.hidden = models.length > 0;
     message.textContent = "No models saved in this browser.";
   } catch {
     if (check !== storageCheck) return;
+    cachedModels = [];
+    ui["clear-models"].hidden = true;
     list.replaceChildren();
     total.textContent = "";
     message.hidden = false;
@@ -450,6 +488,12 @@ function sessionFor(language) {
 }
 
 function preload(language) {
+  // After deletion, only warm complete cached sessions. Explicit use still downloads missing files.
+  if (preloadCachedOnly) {
+    const has = file => cachedModels.some(model => model.file === file);
+    if (!has("silero_vad.onnx.gz") || !has("tinypar.tpar.gz")) return;
+    if (language === "auto" ? !has("tinylid.bin.gz") : !cachedModels.some(m => m.languages.includes(language))) return;
+  }
   const instance = sessionFor(language);
   void instance.prepare().catch(() => {
     if (sessions.get(language) === instance && instance.state === "idle") {
@@ -645,23 +689,26 @@ ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
 ui.benchmark.addEventListener("click", benchmark);
-function updateThreshold() {
+ui["clear-models"].addEventListener("click", () => removeModels());
+function updateThreshold(save = false) {
+  if (save) saveSettings({threshold: ui["threshold-range"].valueAsNumber});
   const label = ui["threshold-range"].value + "%";
   ui["threshold-label"].textContent = label;
   ui["threshold-value"].value = label;
   ui["threshold-range"].setAttribute("aria-valuetext", label);
 }
 ui["threshold-panel"].addEventListener("toggle", positionPicker);
-ui["threshold-range"].addEventListener("input", updateThreshold);
+ui["threshold-range"].addEventListener("input", () => updateThreshold(true));
 ui["threshold-presets"].addEventListener("click", event => {
   if (!event.target.matches("button")) return;
   ui["threshold-range"].value = event.target.value;
-  updateThreshold();
+  updateThreshold(true);
   ui["threshold-panel"].hidePopover();
   ui.threshold.focus({preventScroll:true});
 });
-updateThreshold();
+ui["second-pass"].addEventListener("change", () => saveSettings({secondPass: ui["second-pass"].checked}));
 ui.timestamps.addEventListener("change", () => {
+  saveSettings({timestamps: ui.timestamps.checked});
   if (!ui.transcript.hidden) renderTranscript();
 });
 ui["browser-language"].addEventListener("change", () => {
@@ -709,18 +756,30 @@ resizeWaveform();
 
 try {
   const sdk = await import("../dist/index.js");
-  ({ Speech, languages, listCachedModels } = sdk);
+  ({ Speech, languages, listCachedModels, deleteCachedModels } = sdk);
   browserLanguage = sdk.languageForLocale(navigator.language);
+  const settings = readSettings();
+  preloadCachedOnly = settings.preloadCachedOnly === true;
+  ui.timestamps.checked = settings.timestamps === true;
+  ui["second-pass"].checked = settings.secondPass !== false;
+  const { threshold, language } = settings;
+  if (Number.isInteger(threshold) && threshold >= 1 && threshold <= 100) ui["threshold-range"].value = threshold;
+  updateThreshold();
   if (browserLanguage) {
     ui["browser-option"].hidden = false;
     ui["browser-option"].title = "Use " + languages[browserLanguage] + " without detecting speech language";
-    selectLanguage(browserLanguage, true);
-    preload(browserLanguage);
+  }
+  if (language === "auto" || (typeof language === "string" && Object.hasOwn(languages, language))) {
+    selectLanguage(language);
+  } else {
+    selectLanguage(browserLanguage || "auto", Boolean(browserLanguage));
   }
   setupLanguages();
-  void updateModels();
+  if (preloadCachedOnly) await updateModels();
+  else void updateModels();
   window.addEventListener("focus", updateModels);
   setMode("idle");
+  if (browserLanguage) preload(browserLanguage);
   preload("auto");
 } catch (error) {
   showError(new Error(`Could not load the speech engine. Build Local Speech and serve the project over HTTP or HTTPS. ${error.message}`));

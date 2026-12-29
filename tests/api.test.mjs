@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Speech, SpeechError, languages, languageForLocale } from '../dist/index.js';
+import { Speech, SpeechError, languages, languageForLocale, deleteCachedModels } from '../dist/index.js';
 import { catalog } from '../src/catalog.ts';
 import manifest from '../src/manifest.json' with {type:'json'};
+
+test('model deletion rejects unknown files and unsupported storage', async () => {
+  for (const file of ['../silero_vad.onnx.gz', 'constructor', '', 'other.bin', null])
+    await assert.rejects(deleteCachedModels(undefined, file), {code:'OPTIONS'});
+  await assert.rejects(deleteCachedModels(), {code:'UNSUPPORTED'});
+});
 
 test('browser locale keeps supported regions and scripts and never guesses an unsupported language', () => {
   for (const [locale, code] of Object.entries({
