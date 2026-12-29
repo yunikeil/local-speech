@@ -4,7 +4,7 @@ export interface Prediction {
   confidence: number;
 }
 
-const MIN_EARLY_CONFIDENCE = 0.85;
+const MIN_EARLY_CONFIDENCE = 0.75;
 const LOCALE_MARGIN = 0.05;
 
 export function nextCheck(seconds: number, best: Prediction): number | undefined {

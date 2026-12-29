@@ -1,6 +1,31 @@
 import manifest from './manifest.json';
-import { revision } from './catalog.js';
+import { catalog, revision, upstream } from './catalog.js';
 import { SpeechError, type Progress } from './types.js';
+
+const cacheName = 'local-speech-' + revision;
+
+export function modelDirectory(base?: string | URL): string {
+  try {
+    const url = new URL(base || upstream, globalThis.document?.baseURI);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    return url.href;
+  } catch { throw new SpeechError('OPTIONS', 'Expected an HTTP(S) model directory'); }
+}
+
+/** List the compressed files stored for this model directory without reading their bodies. */
+export async function listCachedModels(modelBaseUrl?: string | URL) {
+  const base = modelDirectory(modelBaseUrl);
+  if (!globalThis.caches) throw new SpeechError('UNSUPPORTED', 'Cache storage unavailable');
+  if (!await caches.has(cacheName)) return [];
+  const store = await caches.open(cacheName);
+  const urls = new Set((await store.keys()).map(request => request.url));
+  return Object.entries(manifest)
+    .filter(([file]) => urls.has(new URL(file, base).href))
+    .map(([file, {size}]) => ({
+      file, size, languages: Object.keys(catalog).filter(code => catalog[code][0] === file)
+    }));
+}
 
 export async function inflate(data: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -32,7 +57,7 @@ export class Models {
     let store: Cache | undefined;
     if (this.cache) {
       try {
-        store = await caches.open('local-speech-' + revision);
+        store = await caches.open(cacheName);
         const hit = await store.match(url);
         if (hit) {
           const model = await unpack(new Uint8Array(await hit.arrayBuffer()), file);

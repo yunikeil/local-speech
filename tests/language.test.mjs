@@ -3,12 +3,12 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { chooseLanguage, nextCheck } from '../src/language.ts';
 
-test('accept 85% immediately and bound the wait for weaker predictions', () => {
-  const best = {language:'ru', confidence:0.849};
+test('accept 75% immediately and bound the wait for weaker predictions', () => {
+  const best = {language:'ru', confidence:0.749};
   assert.equal(nextCheck(3, best), 5);
   assert.equal(nextCheck(5, best), 10);
   assert.equal(nextCheck(10, best), undefined);
-  assert.equal(nextCheck(3, {...best, confidence:0.85}), undefined);
+  assert.equal(nextCheck(3, {...best, confidence:0.75}), undefined);
 });
 
 test('locale breaks close ties only and preserves the actual score', () => {

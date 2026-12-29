@@ -1,6 +1,7 @@
 import workerSource from './worker.ts?inline';
 import { capture, decodeAudio } from './audio.js';
-import { resolveLanguage, upstream } from './catalog.js';
+import { resolveLanguage } from './catalog.js';
+import { modelDirectory } from './models.js';
 import { Events } from './events.js';
 import { toSRT, toVTT } from './subtitles.js';
 import { SpeechError } from './types.js';
@@ -42,13 +43,7 @@ export class Speech extends Events {
       ? Math.min(4, globalThis.navigator?.hardwareConcurrency || 1) : options.threads;
     if (!Number.isInteger(threads) || threads < 1 || threads > 16)
       throw new SpeechError('OPTIONS', 'threads must be auto or an integer from 1 to 16');
-    let modelBaseUrl: string;
-    try {
-      const url = new URL(options.modelBaseUrl || upstream, globalThis.document?.baseURI);
-      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
-      if (!url.pathname.endsWith('/')) url.pathname += '/';
-      modelBaseUrl = url.href;
-    } catch { throw new SpeechError('OPTIONS', 'Expected an HTTP(S) model directory'); }
+    const modelBaseUrl = modelDirectory(options.modelBaseUrl);
     this.options = {language, threads, modelBaseUrl, cache: options.cache ?? true};
   }
 
