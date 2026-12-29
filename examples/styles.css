@@ -58,12 +58,16 @@ svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; s
   padding: clamp(56px, 20svh, 190px) 0 42px;
   text-align: left;
 }
-.workspace header, .summary, #model-list li { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.summary, #model-list li { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .workspace h1 { font-size: 34px; font-weight: 610; letter-spacing: -.05em; }
-#language { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; }
+.language-settings { display: flex; align-items: center; gap: 0 24px; flex-wrap: wrap; margin-top: 16px; }
+#language, #browser-option { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; }
+#browser-option { cursor: pointer; gap: 8px; }
+#browser-language { width: 15px; height: 15px; margin: 0; cursor: inherit; }
+#browser-option:has(:disabled) { cursor: default; }
 #language svg { width: 15px; }
 .actions, .exports, nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.workspace .actions { justify-content: flex-start; gap: 28px; margin-top: 32px; font-size: 15px; }
+.workspace .actions { justify-content: flex-start; gap: 28px; margin-top: 14px; font-size: 15px; }
 .actions button { min-height: 44px; white-space: nowrap; }
 .meter { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; font-variant-numeric: tabular-nums; }
 canvas { display: block; min-width: 0; flex: 1; height: 32px; }
@@ -89,7 +93,7 @@ canvas { display: block; min-width: 0; flex: 1; height: 32px; }
 .panel-top, .panel-top button, [role=option] { display: flex; align-items: center; justify-content: center; }
 [popover] {
   position: fixed;
-  inset: auto max(12px, (100% - 500px) / 2) auto auto;
+  inset: auto auto auto max(12px, (100% - 500px) / 2);
   margin: 0;
   padding: 0;
   width: min(360px, 100% - 24px);
@@ -162,8 +166,8 @@ textarea::placeholder { color: black; opacity: 1; }
 
 @media (max-width: 540px) {
   .workspace { padding-top: 12svh; }
-  .workspace header { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .workspace .actions { gap: clamp(14px, 5vw, 24px); margin-top: 22px; font-size: 14px; }
+  .language-settings { margin-top: 8px; column-gap: 18px; }
+  .workspace .actions { gap: clamp(14px, 5vw, 24px); font-size: 14px; }
   #record { padding-inline: 14px; font-size: 14px; }
   #picker { inset-inline: max(12px, (100% - 360px) / 2) auto; }
   #storage { margin-top: 38px; }

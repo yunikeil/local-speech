@@ -27,7 +27,11 @@ npm run demo
 
 Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again. The same server hosts [voice notes and commands](http://127.0.0.1:4173/examples/dictation.html).
 
-The main demo starts preparing Silero VAD and TinyLID in the background when the page opens. It never requests microphone access on page load. In automatic mode the speech pack downloads only after detection. With a fixed language it loads when you start recording or transcribing. Importing the SDK alone stays lazy.
+On page load, the demo prepares Silero VAD, TinyLID and the speech pack for the browser's language. It never requests microphone access until you click **Record**. For Russian, English or Ukrainian the first download totals 37.4 MiB. Other languages have different pack sizes.
+
+**Browser language** starts checked when the browser locale is supported. Recording and file transcription use that language directly, skipping the language detection delay. Starting during the initial download captures audio while the model finishes loading. Clear the checkbox or choose **Auto-detect** for TinyLID, or select a specific language. Unsupported browser locales start in automatic mode. The English sample and benchmark leave your selection unchanged.
+
+The preload is specific to the demo. Importing the SDK makes no requests. To use the browser language in your own app, import `languageForLocale` and pass `languageForLocale(navigator.language) ?? 'auto'` as the `language` option.
 
 Search by name, local spelling or language code in the language picker. For example, `Russian`, `русский` and `ru` all select the same language. The **Downloaded models** list updates automatically and shows each file’s compressed size and the total for this browser. Shared packs appear as one row.
 

@@ -8,6 +8,8 @@ const waveContext = ui.waveform.getContext("2d");
 let Speech;
 let languages;
 let listCachedModels;
+let browserLanguage;
+const sessions = new Map();
 let speech;
 let mode = "starting";
 let volume = 0;
@@ -32,6 +34,7 @@ function setMode(nextMode) {
   ui["open-file"].disabled = !idle;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle;
+  ui["browser-language"].disabled = !idle || !browserLanguage;
   if (!idle && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
@@ -181,14 +184,13 @@ function positionPicker() {
 }
 
 function selectLanguage(code) {
-  if (ui.language.value === code) return;
   ui.language.value = code;
-  ui["language-label"].textContent = languages[code] || "Auto-detect language";
-  resetSpeech();
+  ui["language-label"].textContent = languages[code] || "Auto-detect";
+  ui["browser-language"].checked = code === browserLanguage;
   clearError();
   if (mode === "idle") {
     ui["benchmark-result"].hidden = true;
-    preloadDetectors();
+    if (code === "auto" || code === browserLanguage) preload(code);
   }
 }
 
@@ -202,10 +204,10 @@ function setupLanguages() {
     } catch { return ""; }
   }
   const entries = Object.entries(languages).sort((a, b) => a[1].localeCompare(b[1], "en"));
-  entries.unshift(["auto", "Auto-detect language"]);
+  entries.unshift(["auto", "Auto-detect"]);
   const options = entries.map(([code, label]) => {
     const base = code.split(/[-_]/)[0];
-    const aliases = code === "auto" ? ["авто"] :
+    const aliases = code === "auto" ? ["авто", "TinyLID"] :
       [base, navigator.language, "ru"].map(locale => localName(locale, base));
     const row = document.createElement("div");
     row.role = "option";
@@ -214,7 +216,7 @@ function setupLanguages() {
     const title = document.createElement("span");
     title.textContent = label;
     const tag = document.createElement("small");
-    tag.textContent = code === "auto" ? "" : code;
+    tag.textContent = code === "auto" ? "TinyLID" : code;
     row.append(title, tag);
     row.addEventListener("click", () => {
       selectLanguage(code);
@@ -304,10 +306,9 @@ async function updateModels() {
   }
 }
 
-function showProgress({ file, loaded, total, percent }) {
+function showProgress(instance, { file, loaded, total, percent }) {
   if (percent === 100) void updateModels();
-  // The two detector downloads can overlap. Reserve the bar for the selected ASR pack.
-  if (mode === "idle") return;
+  if (mode === "idle" || instance !== speech) return;
   if (!file.endsWith(".tzf.gz")) {
     if (mode === "starting" && ui.language.value === "auto") showPhase("Preparing language detection…");
     return;
@@ -327,9 +328,20 @@ function showProgress({ file, loaded, total, percent }) {
   ui["download-message"].textContent = `Loading speech model · ${size}`;
 }
 
-function createSpeech() {
-  const instance = new Speech({ language: ui.language.value, modelBaseUrl, threads: "auto" });
-  instance.on("progress", showProgress);
+function sessionFor(language) {
+  if (sessions.has(language)) return sessions.get(language);
+  // Keep the browser model warm and at most one other recognizer.
+  if (language !== browserLanguage) {
+    for (const [code, previous] of sessions) {
+      if (code !== browserLanguage) {
+        previous.dispose();
+        sessions.delete(code);
+      }
+    }
+  }
+  const instance = new Speech({ language, modelBaseUrl, threads: "auto" });
+  sessions.set(language, instance);
+  instance.on("progress", progress => showProgress(instance, progress));
   instance.on("detecting", ({ language, confidence }) => {
     showPhase("Still detecting the language. Keep speaking…");
     ui["transcript-state"].textContent = "Possible match · " + languageLabel(language, confidence);
@@ -364,23 +376,25 @@ function createSpeech() {
   });
   // Awaited operations handle their own errors. A failed preload is retried on use.
   instance.on("error", error => {
-    if (mode === "recording") failOperation(error);
+    if (speech === instance && mode === "recording") failOperation(error);
   });
   return instance;
 }
 
-function preloadDetectors() {
-  if (ui.language.value !== "auto") return;
-  speech ??= createSpeech();
-  const instance = speech;
-  // prepare() and start() share the same initialization, including a click during preload.
+function preload(language) {
+  const instance = sessionFor(language);
   void instance.prepare().catch(() => {
-    if (speech === instance && mode === "idle") resetSpeech();
+    if (sessions.get(language) === instance && instance.state === "idle") {
+      sessions.delete(language);
+      instance.dispose();
+    }
   });
 }
 
-async function prepareSpeech() {
-  speech ??= createSpeech();
+async function prepareSpeech(sample = false) {
+  const code = ui.language.value;
+  // The bundled sample is English. Don't change the user's choice for their next recording.
+  speech = sessionFor(sample && code !== "auto" ? "en" : code);
   if (speech.state !== "ready") showPhase(ui.language.value === "auto"
     ? "Preparing language detection…" : "Preparing speech model…");
   await speech.prepare();
@@ -393,6 +407,9 @@ function clearError() {
 }
 
 function resetSpeech() {
+  for (const [code, instance] of sessions) {
+    if (instance === speech) sessions.delete(code);
+  }
   speech?.dispose();
   speech = undefined;
   speaking = false;
@@ -435,7 +452,9 @@ async function record() {
   setMode("starting");
   beginTranscript("Starting microphone", "Waiting for audio…");
   try {
-    speech ??= createSpeech();
+    speech = sessionFor(ui.language.value);
+    if (speech.state !== "ready") showPhase(ui.language.value === "auto"
+      ? "Preparing language detection…" : "Preparing speech model…");
     await speech.start();
     ui.download.hidden = true;
     setMode("recording");
@@ -457,20 +476,14 @@ async function getSample() {
   return sampleFile;
 }
 
-function selectSampleLanguage() {
-  if (ui.language.value === "auto" || ui.language.value === "en") return;
-  selectLanguage("en");
-}
-
 async function transcribeFile(file) {
   if (mode !== "idle") return;
   clearError();
   setMode("file");
   beginTranscript("", "Preparing your audio…");
   try {
-    if (!file) selectSampleLanguage();
     const input = file || await getSample();
-    await prepareSpeech();
+    await prepareSpeech(!file);
     beginRecognition();
     finishTranscript(await speech.transcribe(input));
     setMode("idle");
@@ -492,9 +505,8 @@ async function benchmark() {
   ui["benchmark-result"].hidden = false;
   ui["benchmark-result"].textContent = "Preparing sample…";
   try {
-    selectSampleLanguage();
     const file = await getSample();
-    await prepareSpeech();
+    await prepareSpeech(true);
     const duration = await sampleDuration(file).catch(() => undefined);
     beginRecognition();
     await speech.transcribe(file);
@@ -560,6 +572,9 @@ ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
 ui.benchmark.addEventListener("click", benchmark);
+ui["browser-language"].addEventListener("change", () => {
+  selectLanguage(ui["browser-language"].checked ? browserLanguage : "auto");
+});
 
 window.addEventListener("resize", positionPicker);
 window.addEventListener("scroll", positionPicker);
@@ -597,12 +612,20 @@ window.addEventListener("resize", resizeWaveform);
 resizeWaveform();
 
 try {
-  ({ Speech, languages, listCachedModels } = await import("../dist/index.js"));
+  const sdk = await import("../dist/index.js");
+  ({ Speech, languages, listCachedModels } = sdk);
+  browserLanguage = sdk.languageForLocale(navigator.language);
+  if (browserLanguage) {
+    ui["browser-option"].hidden = false;
+    ui["browser-option"].title = "Use " + languages[browserLanguage] + " without detecting speech language";
+    selectLanguage(browserLanguage);
+    preload(browserLanguage);
+  }
   setupLanguages();
   void updateModels();
   window.addEventListener("focus", updateModels);
   setMode("idle");
-  preloadDetectors();
+  preload("auto");
 } catch (error) {
   showError(new Error(`Could not load the speech engine. Build Local Speech and serve the project over HTTP or HTTPS. ${error.message}`));
 }

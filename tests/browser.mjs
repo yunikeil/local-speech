@@ -16,7 +16,7 @@ try {
   console.log('Browser', browser.version());
   for (const isolated of [false, true]) {
     const server = await serve({isolated});
-    const page = await browser.newPage();
+    const page = await browser.newPage({locale: isolated ? 'ru-RU' : 'cy-GB'});
     try {
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', m => { if (m.type() === 'warning') console.warn(m.text()); });
@@ -32,11 +32,15 @@ try {
         await (route.request().url().endsWith('.tzf.gz') ? pack.promise : preload.promise);
         await route.continue();
       });
-      const started = detectors.map(file => context.waitForEvent('request', r => r.url().endsWith('/' + file)));
+      const startupFiles = isolated ? ['en-ru-uk.tzf.gz', ...detectors] : detectors;
+      const started = startupFiles.map(file => context.waitForEvent('request', r => r.url().endsWith('/' + file)));
       await page.goto(server.url);
       await Promise.all(started);
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
-      assert.deepEqual(models(), detectors);
+      assert.deepEqual(models(), startupFiles);
+      assert.equal(await page.locator('#browser-language').isVisible(), isolated);
+      assert.equal(await page.locator('#browser-language').isChecked(), isolated);
+      assert.equal(await page.locator('#language-label').innerText(), isolated ? 'Russian' : 'Auto-detect');
       assert.equal(await page.locator('#download').isVisible(), false);
       assert.equal(await page.locator('#record').isEnabled(), true);
 
@@ -48,25 +52,45 @@ try {
         const label = document.querySelector('#placeholder-text');
         new MutationObserver(() => window.phases.push(label.textContent)).observe(label,{childList:true});
       });
-      // Start before preparation finishes, then pause the language-specific request.
+      if (isolated) {
+        await page.setInputFiles('#audio-file', 'tests/russian.wav');
+        await page.getByText('Preparing speech model…', {exact:true}).waitFor();
+        assert(await page.locator('#browser-language').isDisabled());
+        preload.resolve();
+        await page.locator('#model-list li').nth(1).waitFor();
+        assert.equal(await page.locator('#model-list li').count(), 2);
+        pack.resolve();
+        await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+        assert.match(await page.locator('#transcript-text').innerText(), /русской речи/i);
+        assert.equal(await page.locator('#transcript-state').innerText(), 'Russian');
+        assert(!(await page.evaluate(() => window.phases)).includes('Detecting language…'));
+        await page.uncheck('#browser-language');
+        assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
+        await page.check('#browser-language');
+        assert.equal(await page.locator('#language-label').innerText(), 'Russian');
+        await page.click('#language');
+        await page.click('#choice-auto');
+        assert(!(await page.locator('#browser-language').isChecked()));
+      }
+      // Unsupported locales use TinyLID without a speculative pack download.
       await page.click('#sample');
-      await page.getByText('Preparing language detection…', {exact:true}).waitFor();
-      preload.resolve();
-      await page.locator('#download').waitFor();
-
-      await page.locator('#model-list li').nth(1).waitFor();
-      assert.equal(await page.locator('#model-list li').count(), 2);
-      assert.match(await page.locator('#model-list').innerText(), /Silero VAD[\s\S]*TinyLID/);
-      assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
-      assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
-      assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
-      pack.resolve();
+      if (!isolated) {
+        await page.getByText('Preparing language detection…', {exact:true}).waitFor();
+        preload.resolve();
+        await page.locator('#download').waitFor();
+        await page.locator('#model-list li').nth(1).waitFor();
+        assert.equal(await page.locator('#model-list li').count(), 2);
+        assert.match(await page.locator('#model-list').innerText(), /Silero VAD[\s\S]*TinyLID/);
+        assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
+        pack.resolve();
+      }
       await page.locator('#model-list li').nth(2).waitFor();
       assert.equal(await page.locator('#model-list li').count(), 3);
       assert.match(await page.locator('#model-list').innerText(), /English, Russian, Ukrainian[\s\S]*31\.9 MiB/);
       assert.match(await page.locator('#model-total').innerText(), /37\.4 MiB/);
 
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
       assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
       assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
@@ -255,7 +279,7 @@ try {
         await page.locator('#choice-auto').waitFor();
         await page.fill('#search','авто');
         await page.keyboard.press('Enter');
-        assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect language');
+        assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
 
         await page.locator('#model-list li').nth(2).waitFor();
         assert(await page.evaluate(() => document.getElementById('storage').scrollWidth <= document.getElementById('storage').clientWidth));
