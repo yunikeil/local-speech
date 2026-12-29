@@ -191,11 +191,28 @@ try {
       await page.locator('#threshold-range').press('End');
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('#threshold-label').innerText(), '100%');
+      await page.click('#threshold');
+      await page.click('#threshold-presets button[value="51"]');
+      await page.evaluate(() => {
+        window.originalMic = navigator.mediaDevices.getUserMedia;
+        navigator.mediaDevices.getUserMedia = () => { throw new Error('Sample requested the microphone'); };
+        window.sampleBars = [];
+        for (const id of ['download', 'transcribing']) {
+          const element = document.getElementById(id);
+          new MutationObserver(() => {
+            if (!element.hidden) window.sampleBars.push(id);
+          }).observe(element, {attributes:true, attributeFilter:['hidden']});
+        }
+      });
       await page.click('#sample');
       if (!isolated) {
         await page.getByText('Preparing language detection…', {exact:true}).waitFor();
         preload.resolve();
-        await page.locator('#download').waitFor();
+      }
+      await page.getByRole('button', {name:'Stop recording'}).waitFor();
+      await page.waitForFunction(() => Number(document.querySelector('#level').getAttribute('aria-valuenow')) > -60);
+      if (!isolated) {
+        await page.getByText('Loading speech model…', {exact:true}).waitFor();
         await page.locator('#model-list li').nth(2).waitFor();
         assert.equal(await page.locator('#model-list li').count(), 3);
         assert.match(await page.locator('#model-list').innerText(), /Silero VAD[\s\S]*TinyLID/);
@@ -208,7 +225,14 @@ try {
       assert.match(await page.locator('#model-list').innerText(), /TinyPar/);
       assert.match(await page.locator('#model-total').innerText(), /38\.1 MiB/);
 
+      await page.waitForFunction(() => document.querySelector('#partial-text').textContent.length > 0);
+      assert.notEqual(await page.locator('#record-time').innerText(), '00:00');
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      assert.equal(await page.locator('#record').innerText(), 'Record');
+      assert.deepEqual(await page.evaluate(() => {
+        navigator.mediaDevices.getUserMedia = window.originalMic;
+        return window.sampleBars;
+      }), []);
       assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
       assert(await vocabulary.isEnabled());
       assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
@@ -226,6 +250,9 @@ try {
       assert.deepEqual(inventory[1], inventory[0].map(m => ({...m,cached:false})));
       console.log('Background preload, detection and deferred pack OK');
       if (isolated) {
+        await page.click('#threshold');
+        await page.locator('#threshold-range').press('End');
+        await page.keyboard.press('Escape');
         await page.evaluate(() => {
           window.stages = [];
           const state = document.querySelector('#transcript-state');

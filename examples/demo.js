@@ -16,6 +16,7 @@ let volume = 0;
 let speaking = false;
 let clock;
 let sampleFile;
+let samplePlayer;
 let finalTranscript;
 let settledText = "";
 let partialText = "";
@@ -83,6 +84,7 @@ function setMode(nextMode) {
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
   if (idle) {
+    closeSample();
     ui.download.hidden = true;
     ui.transcribing.hidden = true;
   }
@@ -475,6 +477,10 @@ async function updateModels() {
 function showProgress(instance, { file, loaded, total, percent }) {
   if (percent === 100) void updateModels();
   if (mode === "idle" || instance !== speech) return;
+  if (samplePlayer) {
+    if (file.endsWith(".tzf.gz") && percent !== 100) showPhase("Loading speech model…");
+    return;
+  }
   if (!file.endsWith(".tzf.gz")) {
     if (mode === "starting" && ui.language.value === "auto") showPhase("Preparing language detection…");
     return;
@@ -503,7 +509,7 @@ function sessionFor(code) {
   const instance = new Speech({language, vocabulary, ...recognitionOptions()});
   instance.on("progress", progress => showProgress(instance, progress));
   instance.on("transcribing", ({percent, position, duration}) => {
-    if (mode !== "file" && mode !== "stopping") return;
+    if (samplePlayer || (mode !== "file" && mode !== "stopping")) return;
     const phase = mode === "file" ? "Transcribing" : "Second pass";
     ui.transcribing.hidden = false;
     ui["transcribing-bar"].value = percent;
@@ -619,32 +625,41 @@ function failOperation(error) {
   setMode("idle");
 }
 
-async function record() {
-  if (mode === "recording") {
-    setMode("stopping");
-    stopMeter();
-    ui["transcript-state"].textContent = "Finishing…";
-    try {
-      finishTranscript(await speech.stop());
-      setMode("idle");
-    } catch (error) {
-      failOperation(error);
-    }
-    return;
+async function stopRecording() {
+  if (mode !== "recording") return;
+  setMode("stopping");
+  if (samplePlayer) {
+    samplePlayer.source.onended = null;
+    samplePlayer.source.disconnect();
   }
+  stopMeter();
+  ui["transcript-state"].textContent = "Finishing…";
+  try {
+    finishTranscript(await speech.stop());
+    setMode("idle");
+  } catch (error) {
+    failOperation(error);
+  }
+}
+
+async function record(useSample = false) {
   if (mode !== "idle") return;
   clearError();
-  if (!navigator.mediaDevices?.getUserMedia) {
+  if (!useSample && !navigator.mediaDevices?.getUserMedia) {
     showError(new Error("Microphone recording requires HTTPS or localhost and a browser with microphone support."));
     return;
   }
   setMode("starting");
-  beginTranscript("Starting microphone", "Waiting for audio…");
+  beginTranscript(useSample ? "Starting sample" : "Starting microphone", "Waiting for audio…");
   try {
-    speech = sessionFor(ui.language.value);
-    if (speech.state !== "ready") showPhase(ui.language.value === "auto"
-      ? "Preparing language detection…" : "Preparing speech model…");
-    await speech.start(undefined, {
+    if (useSample) {
+      await Promise.all([prepareSample(), prepareSpeech(true)]);
+    } else {
+      speech = sessionFor(ui.language.value);
+      if (speech.state !== "ready") showPhase(ui.language.value === "auto"
+        ? "Preparing language detection…" : "Preparing speech model…");
+    }
+    await speech.start(useSample ? samplePlayer.stream : undefined, {
       secondPass:ui["second-pass"].checked,
       languageThreshold:ui["threshold-range"].valueAsNumber / 100
     });
@@ -654,9 +669,32 @@ async function record() {
     startMeter();
     setSignal(speaking ? "Speech detected" : "Listening");
     if (ui.language.value === "auto") ui["transcript-state"].textContent = "";
+    samplePlayer?.source.start();
   } catch (error) {
     failOperation(error);
   }
+}
+
+async function prepareSample() {
+  const context = new AudioContext();
+  const source = context.createBufferSource();
+  const output = context.createMediaStreamDestination();
+  samplePlayer = {source, stream:output.stream};
+  source.connect(output);
+  source.connect(context.destination);
+  source.onended = stopRecording;
+  await context.resume();
+  const file = await getSample();
+  source.buffer = await context.decodeAudioData(await file.arrayBuffer());
+}
+
+function closeSample() {
+  if (!samplePlayer) return;
+  const {source, stream} = samplePlayer;
+  samplePlayer = undefined;
+  source.onended = null;
+  for (const track of stream.getTracks()) track.stop();
+  void source.context.close();
 }
 
 async function getSample() {
@@ -703,10 +741,9 @@ async function transcribeFile(file) {
   setMode("file");
   beginTranscript("", "Preparing your audio…");
   try {
-    const input = file || await getSample();
-    await prepareSpeech(!file);
+    await prepareSpeech();
     beginRecognition();
-    finishTranscript(await speech.transcribe(input));
+    finishTranscript(await speech.transcribe(file));
     setMode("idle");
   } catch (error) {
     failOperation(error);
@@ -781,7 +818,7 @@ function downloadCaptions(format) {
   ui["export-message"].textContent = `${format.toUpperCase()} captions downloaded.`;
 }
 
-ui.record.addEventListener("click", record);
+ui.record.addEventListener("click", () => mode === "recording" ? stopRecording() : record());
 ui["detect-language"].addEventListener("click", () => ui["detect-file"].click());
 ui["detect-file"].addEventListener("change", () => {
   const [file] = ui["detect-file"].files;
@@ -794,7 +831,7 @@ ui["audio-file"].addEventListener("change", () => {
   ui["audio-file"].value = "";
   if (file) void transcribeFile(file);
 });
-ui.sample.addEventListener("click", () => transcribeFile());
+ui.sample.addEventListener("click", () => record(true));
 ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
@@ -880,6 +917,7 @@ window.addEventListener("pagehide", event => {
   if (!event.persisted) {
     preload.abort();
     speech?.dispose();
+    closeSample();
   }
 });
 updateConnection();
