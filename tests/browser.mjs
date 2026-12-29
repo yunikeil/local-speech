@@ -25,7 +25,7 @@ try {
       context.on('request', r => requests.push([r.method(),r.url()]));
       const models = () => requests.filter(([,url]) => url.includes('/models/'))
         .map(([,url]) => url.split('/').at(-1)).sort();
-      const detectors = ['silero_vad.onnx.gz', 'tinylid.bin.gz'];
+      const detectors = ['silero_vad.onnx.gz', 'tinylid.bin.gz', 'tinypar.tpar.gz'];
       const preload = Promise.withResolvers();
       const pack = Promise.withResolvers();
       await context.route('**/models/**', async route => {
@@ -43,6 +43,9 @@ try {
       assert.equal(await page.locator('#language-label').innerText(), isolated ? 'Russian' : 'Auto-detect');
       assert.equal(await page.locator('#download').isVisible(), false);
       assert.equal(await page.locator('#record').isEnabled(), true);
+      assert.equal(await page.locator('#language').isDisabled(), isolated);
+      assert(await page.locator('#waveform').isVisible());
+      assert(await page.locator('#second-pass').isChecked());
 
       await page.getByText('No models saved in this browser.').waitFor();
       assert(await page.locator('#storage').isVisible());
@@ -57,19 +60,35 @@ try {
         await page.getByText('Preparing speech model…', {exact:true}).waitFor();
         assert(await page.locator('#browser-language').isDisabled());
         preload.resolve();
-        await page.locator('#model-list li').nth(1).waitFor();
-        assert.equal(await page.locator('#model-list li').count(), 2);
+        await page.locator('#model-list li').nth(2).waitFor();
+        assert.equal(await page.locator('#model-list li').count(), 3);
         pack.resolve();
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
         assert.match(await page.locator('#transcript-text').innerText(), /русской речи/i);
         assert.equal(await page.locator('#transcript-state').innerText(), 'Russian');
         assert(!(await page.evaluate(() => window.phases)).includes('Detecting language…'));
+        // A longer version of the same WAV exercises TinyPar in the actual WASM decoder.
+        const wav = Buffer.from(ru, 'base64');
+        const data = wav.indexOf('data') + 8;
+        const long = Buffer.concat([wav.subarray(0,data), ...Array(6).fill(wav.subarray(data))]);
+        long.writeUInt32LE(long.length - 8, 4);
+        long.writeUInt32LE(long.length - data, data - 4);
+        await page.setInputFiles('#audio-file', {name:'long.wav', mimeType:'audio/wav', buffer:long});
+        await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+        const formatted = await page.locator('#transcript-text').textContent();
+        assert.match(formatted, /\n\n/);
+        assert.equal(formatted.match(/Добрый день/gi)?.length, 6);
+        await page.check('#timestamps');
+        assert(await page.locator('.timed.paragraph time').count() > 0);
+        await page.uncheck('#timestamps');
+        console.log('TinyPar paragraphs and timestamped rows OK');
         await page.uncheck('#browser-language');
         assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
         await page.check('#browser-language');
         assert.equal(await page.locator('#language-label').innerText(), 'Russian');
-        await page.click('#language');
-        await page.click('#choice-auto');
+        assert(await page.locator('#language').isDisabled());
+        await page.uncheck('#browser-language');
+        assert(await page.locator('#language').isEnabled());
         assert(!(await page.locator('#browser-language').isChecked()));
       }
       // Unsupported locales use TinyLID without a speculative pack download.
@@ -78,16 +97,17 @@ try {
         await page.getByText('Preparing language detection…', {exact:true}).waitFor();
         preload.resolve();
         await page.locator('#download').waitFor();
-        await page.locator('#model-list li').nth(1).waitFor();
-        assert.equal(await page.locator('#model-list li').count(), 2);
+        await page.locator('#model-list li').nth(2).waitFor();
+        assert.equal(await page.locator('#model-list li').count(), 3);
         assert.match(await page.locator('#model-list').innerText(), /Silero VAD[\s\S]*TinyLID/);
         assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
         pack.resolve();
       }
-      await page.locator('#model-list li').nth(2).waitFor();
-      assert.equal(await page.locator('#model-list li').count(), 3);
+      await page.locator('#model-list li').nth(3).waitFor();
+      assert.equal(await page.locator('#model-list li').count(), 4);
       assert.match(await page.locator('#model-list').innerText(), /English, Russian, Ukrainian[\s\S]*31\.9 MiB/);
-      assert.match(await page.locator('#model-total').innerText(), /37\.4 MiB/);
+      assert.match(await page.locator('#model-list').innerText(), /TinyPar/);
+      assert.match(await page.locator('#model-total').innerText(), /38\.1 MiB/);
 
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
@@ -104,12 +124,21 @@ try {
       assert.deepEqual(inventory[1], []);
       console.log('Background preload, detection and deferred pack OK');
       if (isolated) {
+        await page.evaluate(() => {
+          window.stages = [];
+          const state = document.querySelector('#transcript-state');
+          new MutationObserver(() => window.stages.push(state.textContent)).observe(state,{childList:true});
+        });
         await page.click('#record');
+        await page.waitForFunction(() => Number(document.querySelector('#level').getAttribute('aria-valuenow')) > -60);
+        assert(await page.locator('#second-pass').isDisabled());
         await page.getByText('Detecting language…', {exact:true}).waitFor();
         await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('English ·'));
         await page.click('#record');
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
         assert.match(await page.locator('#transcript-text').innerText(), /local speech|recording|device/i);
+        assert((await page.evaluate(() => window.stages)).includes('Refining transcript…'));
+        assert.equal(await page.locator('#warning').isVisible(), false);
         assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       }
       const result = await page.evaluate(async russian => {
@@ -144,7 +173,7 @@ try {
       assert.equal(result.repeated, result.text);
       assert.match(result.vtt,/^WEBVTT[\s\S]*--> /);
       assert.match(result.srt,/00:00:\d\d,\d{3} --> /);
-      assert.equal(new Set(result.progress).size,3);
+      assert.equal(new Set(result.progress).size,4);
       assert(requests.every(([method, url]) => method === 'GET' && (url.startsWith(server.url + '/') || url.startsWith('blob:'))));
       await page.context().setOffline(true);
       const cached = await page.evaluate(async () => {
@@ -155,7 +184,7 @@ try {
         s.dispose();
         return {count:files.size,text:transcript.text};
       });
-      assert.deepEqual(cached, {count:3, text:result.text});
+      assert.deepEqual(cached, {count:4, text:result.text});
       console.log('Offline cache OK');
       if (!isolated) {
         const api = await page.evaluate(async () => {
@@ -180,7 +209,10 @@ try {
       await page.context().setOffline(false);
       if (isolated) {
         const live = await page.evaluate(async () => {
-          const s = new Speech(options);
+          const s = new Speech({...options,secondPass:true});
+          let refinements = 0, repeated = 0;
+          s.on('refining', () => refinements++);
+          s.on('result', () => { if (refinements) repeated++; });
           await s.prepare();
           const log = {partial:0, result:0, speechstart:0, speechend:0};
           const guesses = [], selected = [], boundaries = [];
@@ -206,12 +238,14 @@ try {
           track.stop();
           await context.close();
           s.dispose();
-          return {text:a.text,language:a.language,score:a.languageConfidence,guesses,selected,boundaries,same:a===b,busy,preserved,log};
+          return {text:a.text,language:a.language,score:a.languageConfidence,refinements,repeated,guesses,selected,boundaries,same:a===b,busy,preserved,log};
         });
         console.log('MediaStream',live);
         assert.equal(live.preserved,'live');
         assert.equal(live.busy,'BUSY');
         assert.equal(live.language,'en');
+        assert.equal(live.refinements,1);
+        assert.equal(live.repeated,0);
         assert.deepEqual(live.guesses.map(g => g.nextCheckSeconds), [5, 10].slice(0, live.guesses.length));
         assert(live.guesses.every(g => g.confidence < 0.75));
         if (live.guesses.length < 2) assert(live.score >= 0.75);
@@ -248,6 +282,12 @@ try {
       await page.click('#sample');
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert.match(await page.locator('#transcript-text').innerText(),/local speech/i);
+      const plain = await page.locator('#transcript-text').innerText();
+      await page.check('#timestamps');
+      assert(await page.locator('#transcript-text time').count() >= 3);
+      assert.equal(await page.locator('#transcript-text time').first().innerText(), '00:00');
+      await page.uncheck('#timestamps');
+      assert.equal(await page.locator('#transcript-text').innerText(), plain);
       for (const format of ['srt','vtt']) {
         const event = page.waitForEvent('download');
         await page.click('#' + format);
@@ -281,7 +321,7 @@ try {
         await page.keyboard.press('Enter');
         assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
 
-        await page.locator('#model-list li').nth(2).waitFor();
+        await page.locator('#model-list li').nth(3).waitFor();
         assert(await page.evaluate(() => document.getElementById('storage').scrollWidth <= document.getElementById('storage').clientWidth));
 
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

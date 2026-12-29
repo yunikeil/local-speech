@@ -27,15 +27,17 @@ npm run demo
 
 Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again. The same server hosts [voice notes and commands](http://127.0.0.1:4173/examples/dictation.html).
 
-On page load, the demo prepares Silero VAD, TinyLID and the speech pack for the browser's language. It never requests microphone access until you click **Record**. For Russian, English or Ukrainian the first download totals 37.4 MiB. Other languages have different pack sizes.
+On page load, the demo prepares Silero VAD, TinyLID, TinyPar and the speech pack for the browser's language. It never requests microphone access until you click **Record**. For Russian, English or Ukrainian the first download totals 38.1 MiB. Other languages have different pack sizes.
 
-**Browser language** starts checked when the browser locale is supported. Recording and file transcription use that language directly, skipping the language detection delay. Starting during the initial download captures audio while the model finishes loading. Clear the checkbox or choose **Auto-detect** for TinyLID, or select a specific language. Unsupported browser locales start in automatic mode. The English sample and benchmark leave your selection unchanged.
+**Browser language** starts checked when the browser locale is supported. This locks the language picker and skips speech language detection. Clear the checkbox to switch to **Auto-detect** (TinyLID) and unlock manual selection. Unsupported browser locales start in automatic mode. The English sample and benchmark leave your selection unchanged.
+
+The microphone meter displays the incoming waveform, digital level in dB relative to full scale and elapsed time. It starts when audio arrives, even if the model is still loading. **Second pass** is checked in the demo. **Show timestamps** adds a start time to each phrase. Toggle it during or after transcription without running the recognizer again. Copy text and subtitle exports use the final transcript independently of this display setting.
 
 The preload is specific to the demo. Importing the SDK makes no requests. To use the browser language in your own app, import `languageForLocale` and pass `languageForLocale(navigator.language) ?? 'auto'` as the `language` option.
 
 Search by name, local spelling or language code in the language picker. For example, `Russian`, `русский` and `ru` all select the same language. The **Downloaded models** list updates automatically and shows each file’s compressed size and the total for this browser. Shared packs appear as one row.
 
-The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus the detector and VAD. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
+The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus TinyLID, Silero VAD and TinyPar. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
 
 ## Install a local build
 
@@ -85,6 +87,25 @@ speech.dispose();
 - Await `start()` before `stop()`. Use `dispose()` to cancel pending work immediately. It is safe to call twice. Create another instance to use speech again after disposal.
 - A single instance handles one operation at a time. Reuse it for multiple recordings or files. Starting an overlapping operation rejects with `BUSY`.
 
+## Second pass and paragraphs
+
+```ts
+const speech = new Speech({ language: 'ru', secondPass: true, paragraphs: true });
+speech.on('refining', live => console.log('Live transcript', live.text));
+speech.on('warning', ({ feature, message }) => console.warn(feature, message));
+await speech.start();
+// On Stop, replace the current text and timestamps with the final transcript.
+const final = await speech.stop();
+console.log(final.text, final.words);
+speech.dispose();
+```
+
+The SDK defaults to streaming only. Set `secondPass: true` to reprocess a microphone or MediaStream recording after capture ends. A single call can override the default with `speech.start(stream, { secondPass: true })`. Pass `undefined` for the microphone. The worker keeps the selected language and uses TinyASR's full-context file decoder with beam width 4. The live text stays available during processing. No duplicate `result` events are emitted. Use the transcript returned by `stop()` as the final version. Accuracy can vary. Uploaded files already use this decoder once.
+
+The optional pass stores mono 16 kHz Float32 audio locally. Up to 30 seconds stay in memory. For longer recordings the worker writes encrypted five-second blocks to the origin private file system (OPFS), about 3.84 MB per minute. The key stays in worker memory. Temporary files are removed after processing, with best-effort cleanup on disposal. An abrupt browser exit can leave encrypted blocks behind. Without OPFS the worker can retain up to two minutes in memory. If storage runs out or refinement fails, a `warning` event reports the fallback to live text. The model cache setting is independent of audio storage.
+
+TinyPar (698 KiB compressed) must attach to the model before decoding, so `prepare()` loads it by default. It considers line and paragraph breaks once the transcript reaches about 300 characters. The final text contains newlines and the following word carries `breakBefore: 'line'` or `'paragraph'`. The word list contains spoken words with their original times. Set `paragraphs: false` to skip this download. If TinyPar is unavailable the recognizer continues with plain text.
+
 ## Files and captions
 
 ```ts
@@ -109,6 +130,8 @@ try {
 | `threads` | `'auto'` | Select up to four CPU threads automatically, or request 1–16. Read `speech.threads` after preparation. |
 | `modelBaseUrl` | Pinned TinyASR repository | Set a directory such as `'/models/'` to host the weights yourself. |
 | `cache` | `true` | Use browser Cache Storage if available. Set to false to skip persistent reads and writes. |
+| `secondPass` | `false` | Retain live audio locally for refinement on stop. |
+| `paragraphs` | `true` | Format long transcripts with TinyPar. |
 
 | Event | Payload |
 | --- | --- |
@@ -118,6 +141,8 @@ try {
 | `language` | `{ language, confidence? }` selected code. In automatic mode this fires before loading the selected speech pack. |
 | `progress` | `{ file, loaded, total, percent, cached }` per model file in bytes, percent from 0 to 100 |
 | `level` | `{ rms }` microphone or stream amplitude |
+| `refining` | Complete streaming segment just before the optional second pass starts |
+| `warning` | `{ feature, message }` optional formatting, refinement or cleanup problem |
 | `error` | `SpeechError` emitted on processing failures. Catch rejected methods as well. |
 
 `on` returns an unsubscribe function. `off(event, handler)` also removes a handler. `state` reports the current lifecycle stage. Inspect the exported TypeScript types for all states and error codes.
@@ -126,7 +151,7 @@ try {
 
 [TinyASR](https://github.com/dkaraush/tinyasr) provides streaming and full-context file recognition, punctuation, timed words, Silero VAD and end-of-turn detection. The upstream project lists 75 languages and script variants. The menu exposes additional regional and writing options. English, Russian and Ukrainian share one 31.9 MiB download. The VAD adds 1.85 MiB and automatic language identification adds 3.70 MiB.
 
-With `auto`, `prepare()` loads the detector and VAD. For live audio, TinyLID checks a three-second window. If the leading score is below 75%, the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the recognizer processes the buffered audio once. Files use the available audio directly.
+With `auto`, `prepare()` loads the detector, VAD and optional paragraph formatter. For live audio, TinyLID checks a three-second window. If the leading score is below 75%, the library emits `detecting` and checks again at five seconds, then at ten seconds if needed. At ten seconds or on `stop()`, it uses the best available prediction even if the score is low. Silence alone does not select a language. Only the chosen pack loads, then the streaming recognizer processes the buffered audio once. Files use the available audio directly.
 
 When the top two scores differ by at most five percentage points and the second scores at least 20%, the browser language can break the tie. The selected language keeps its original score. The `confidence` event field and `transcript.languageConfidence` range from 0 to 1 and describe language identification only. They are undefined for a fixed language or when no speech was detected.
 

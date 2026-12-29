@@ -26,6 +26,14 @@
       </label>
     </div>
 
+    <div class="meter">
+      <canvas id="waveform" aria-hidden="true"></canvas>
+      <div class="meter-label">
+        <span id="signal-label">Mic level</span>
+        <span id="level" role="meter" aria-label="Microphone level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60">— dB</span>
+        <span id="record-time">00:00</span>
+      </div>
+    </div>
     <div class="actions">
       <button id="record" class="button primary" disabled>
         <span id="record-text">Record</span>
@@ -33,11 +41,12 @@
       <button id="open-file" disabled>Open file</button>
       <button id="sample" aria-label="Try the built-in English sample" disabled>Try sample</button>
       <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm,.opus" hidden>
-      <div class="meter" hidden>
-        <canvas id="waveform" aria-hidden="true"></canvas>
-        <span id="signal-label" class="sr-only"></span>
-        <span id="record-time" hidden>00:00</span>
-      </div>
+    </div>
+    <div class="preferences">
+      <label title="Process the audio again locally after recording stops">
+        <input id="second-pass" type="checkbox" checked autocomplete="off">Second pass
+      </label>
+      <label><input id="timestamps" type="checkbox" autocomplete="off">Show timestamps</label>
     </div>
     <div id="picker" popover role="dialog" aria-label="Recognition language">
       <div class="panel-top">
@@ -58,6 +67,7 @@
       <p id="download-message"></p>
     </div>
     <p id="error" role="alert" hidden></p>
+    <p id="warning" role="status" hidden></p>
     <noscript>Enable JavaScript to run Local Speech.</noscript>
 
     <section id="transcript" aria-label="Transcript" hidden>

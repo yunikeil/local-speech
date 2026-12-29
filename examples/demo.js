@@ -19,6 +19,8 @@ let sampleFile;
 let finalTranscript;
 let settledText = "";
 let partialText = "";
+let settledWords = [];
+let partialWords = [];
 
 function updateConnection() {
   ui.connection.hidden = navigator.onLine;
@@ -33,12 +35,12 @@ function setMode(nextMode) {
   ui["record-text"].textContent = recording ? "Stop recording" : mode === "stopping" ? "Finishing…" : "Record";
   ui["open-file"].disabled = !idle;
   ui.sample.disabled = !idle;
-  ui.language.disabled = !idle;
+  ui.language.disabled = !idle || ui["browser-language"].checked;
+  ui["second-pass"].disabled = !idle;
   ui["browser-language"].disabled = !idle || !browserLanguage;
   if (!idle && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
-  document.querySelector(".meter").hidden = !recording && mode !== "stopping";
   if (idle) ui.download.hidden = true;
 }
 
@@ -81,7 +83,7 @@ function drawWaveform() {
     const first = Math.floor(i * samples.length / count);
     const last = Math.floor((i + 1) * samples.length / count);
     const rms = Math.max(...samples.subarray(first, last));
-    const level = Math.min(1, (rms * 3.2) ** .78);
+    const level = Math.max(0, Math.min(1, 1 + Math.log10(rms || 0.001) / 3));
     const h = Math.max(bar, Math.round(height * level));
     waveContext.fillRect(Math.round((i + .5) * step - bar / 2), Math.round((height - h) / 2), bar, h);
   }
@@ -94,46 +96,87 @@ function resizeWaveform() {
   drawWaveform();
 }
 
+function timeLabel(seconds) {
+  const whole = Math.max(0, Math.floor(seconds));
+  const parts = [Math.floor(whole / 60) % 60, whole % 60];
+  if (whole >= 3600) parts.unshift(Math.floor(whole / 3600));
+  return parts.map(n => String(n).padStart(2, "0")).join(":");
+}
+
 function startMeter() {
+  if (clock !== undefined) return;
   samples.fill(0);
   drawWaveform();
   const startedAt = performance.now();
-  ui["record-time"].hidden = false;
+  setSignal("Listening");
   ui["record-time"].textContent = "00:00";
   clock = setInterval(() => {
     samples.copyWithin(0, 1);
     samples[samples.length - 1] = volume;
+    const db = Math.max(-60, Math.min(0, Math.round(20 * Math.log10(volume))));
+    ui.level.textContent = db + " dB";
+    ui.level.setAttribute("aria-valuenow", db);
     volume = 0;
     drawWaveform();
-    const seconds = Math.floor((performance.now() - startedAt) / 1000);
-    const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
-    ui["record-time"].textContent = `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+    ui["record-time"].textContent = timeLabel((performance.now() - startedAt) / 1000);
   }, 65);
 }
 
 function stopMeter() {
   clearInterval(clock);
+  clock = undefined;
   volume = 0;
-  ui["record-time"].hidden = true;
+  setSignal("Mic level");
+  ui.level.textContent = "— dB";
+  ui.level.setAttribute("aria-valuenow", -60);
   drawWaveform();
 }
 
-function appendResult(text) {
+function appendResult({text, words}) {
+  for (const word of words) settledWords.push(word);
   const part = text?.trim();
   if (part) settledText = settledText ? `${settledText}\n${part}` : part;
   partialText = "";
+  partialWords = [];
   renderTranscript();
 }
 
-function renderTranscript() {
+function showWords(element, text, words) {
+  if (!ui.timestamps.checked || !words.length) {
+    element.textContent = text;
+    return;
+  }
+  const rows = document.createDocumentFragment();
+  let line, previous;
+  for (const word of words) {
+    if (!previous || word.breakBefore || word.start - previous.end >= 0.75 ||
+        /[.!?…。！？]["'»”)]*$/u.test(previous.text)) {
+      const row = document.createElement("span");
+      row.className = word.breakBefore === "paragraph" ? "timed paragraph" : "timed";
+      const time = document.createElement("time");
+      time.textContent = timeLabel(word.start);
+      time.dateTime = "PT" + word.start + "S";
+      time.title = word.start.toFixed(2) + " s";
+      line = document.createElement("span");
+      line.dir = "auto";
+      row.append(time, line);
+      rows.append(row);
+    }
+    line.append((line.hasChildNodes() && !word.join ? " " : "") + word.text);
+    previous = word;
+  }
+  element.replaceChildren(rows);
+}
+
+function renderTranscript(partialOnly = false) {
   ui.transcript.hidden = false;
   const wrapper = ui["transcript-content"];
   const atBottom = wrapper.scrollHeight - wrapper.scrollTop - wrapper.clientHeight < 28;
   const hasText = Boolean(settledText || partialText);
   wrapper.hidden = !hasText;
   ui.placeholder.hidden = hasText;
-  ui["transcript-text"].textContent = settledText;
-  ui["partial-text"].textContent = partialText;
+  if (!partialOnly) showWords(ui["transcript-text"], settledText, settledWords);
+  showWords(ui["partial-text"], partialText, partialWords);
   if (atBottom) wrapper.scrollTop = wrapper.scrollHeight;
   ui.copy.disabled = !finalTranscript?.text?.trim();
   ui.srt.disabled = ui.copy.disabled;
@@ -144,6 +187,8 @@ function beginTranscript(state, hint) {
   finalTranscript = undefined;
   settledText = "";
   partialText = "";
+  settledWords = [];
+  partialWords = [];
   ui["transcript-state"].textContent = state;
   ui["placeholder-text"].textContent = hint;
   ui["export-message"].textContent = "";
@@ -159,7 +204,9 @@ function finishTranscript(transcript) {
   ui.download.hidden = true;
   finalTranscript = transcript;
   settledText = transcript.text;
+  settledWords = transcript.words;
   partialText = "";
+  partialWords = [];
   ui["transcript-state"].textContent = transcript.text.trim()
     ? languageLabel(transcript.language, transcript.languageConfidence) : "Complete";
   ui["placeholder-text"].textContent = "No speech was detected.";
@@ -183,10 +230,12 @@ function positionPicker() {
   panel.style.top = (room < 210 ? top : down ? anchor.bottom : anchor.top - panel.offsetHeight) + "px";
 }
 
-function selectLanguage(code) {
+function selectLanguage(code, useBrowser = false) {
   ui.language.value = code;
   ui["language-label"].textContent = languages[code] || "Auto-detect";
-  ui["browser-language"].checked = code === browserLanguage;
+  ui["browser-language"].checked = useBrowser;
+  ui.language.disabled = useBrowser || mode !== "idle";
+  if (useBrowser && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
   clearError();
   if (mode === "idle") {
     ui["benchmark-result"].hidden = true;
@@ -281,7 +330,7 @@ async function updateModels() {
   try {
     const models = await listCachedModels(modelBaseUrl);
     if (check !== storageCheck) return;
-    const detectors = {"silero_vad.onnx.gz":"Silero VAD", "tinylid.bin.gz":"TinyLID"};
+    const detectors = {"silero_vad.onnx.gz":"Silero VAD", "tinylid.bin.gz":"TinyLID", "tinypar.tpar.gz":"TinyPar"};
     models.sort((a, b) => Number(!!detectors[b.file]) - Number(!!detectors[a.file]));
     list.replaceChildren(...models.map(({file, size, languages: codes}) => {
       const labels = [...new Set(codes.map(code => languages[code].split(" (")[0]))];
@@ -355,6 +404,8 @@ function sessionFor(language) {
     }
   });
   instance.on("level", ({ rms }) => {
+    if (speech !== instance || (mode !== "starting" && mode !== "recording")) return;
+    startMeter();
     if (Number.isFinite(rms)) volume = Math.max(volume, rms);
   });
   instance.on("speechstart", () => {
@@ -365,14 +416,28 @@ function sessionFor(language) {
     speaking = false;
     if (mode === "recording") setSignal("Listening");
   });
-  instance.on("partial", ({ text }) => {
+  instance.on("partial", ({ text, words }) => {
     if (mode === "recording" || mode === "stopping" || mode === "file") {
       partialText = text;
-      renderTranscript();
+      partialWords = words;
+      renderTranscript(true);
     }
   });
-  instance.on("result", ({ text }) => {
-    if (mode === "recording" || mode === "stopping" || mode === "file") appendResult(text);
+  instance.on("result", segment => {
+    if (mode === "recording" || mode === "stopping" || mode === "file") appendResult(segment);
+  });
+  instance.on("refining", live => {
+    settledText = live.text;
+    settledWords = live.words;
+    partialText = "";
+    partialWords = [];
+    ui["transcript-state"].textContent = "Refining transcript…";
+    showPhase("Running second pass…");
+    renderTranscript();
+  });
+  instance.on("warning", ({message}) => {
+    ui.warning.hidden = false;
+    ui.warning.textContent = message;
   });
   // Awaited operations handle their own errors. A failed preload is retried on use.
   instance.on("error", error => {
@@ -404,6 +469,8 @@ async function prepareSpeech(sample = false) {
 function clearError() {
   ui.error.hidden = true;
   ui.error.textContent = "";
+  ui.warning.hidden = true;
+  ui.warning.textContent = "";
 }
 
 function resetSpeech() {
@@ -422,6 +489,7 @@ function failOperation(error) {
   stopMeter();
   if (mode !== "benchmark") {
     partialText = "";
+    partialWords = [];
     ui["transcript-state"].textContent = "Interrupted";
     ui["placeholder-text"].textContent = "Choose an input to try again.";
     renderTranscript();
@@ -432,11 +500,10 @@ function failOperation(error) {
 async function record() {
   if (mode === "recording") {
     setMode("stopping");
-    setSignal("Finishing recording");
+    stopMeter();
     ui["transcript-state"].textContent = "Finishing…";
     try {
       finishTranscript(await speech.stop());
-      stopMeter();
       setMode("idle");
     } catch (error) {
       failOperation(error);
@@ -455,7 +522,7 @@ async function record() {
     speech = sessionFor(ui.language.value);
     if (speech.state !== "ready") showPhase(ui.language.value === "auto"
       ? "Preparing language detection…" : "Preparing speech model…");
-    await speech.start();
+    await speech.start(undefined, {secondPass:ui["second-pass"].checked});
     ui.download.hidden = true;
     setMode("recording");
     beginRecognition();
@@ -572,8 +639,12 @@ ui.copy.addEventListener("click", copyText);
 ui.srt.addEventListener("click", () => downloadCaptions("srt"));
 ui.vtt.addEventListener("click", () => downloadCaptions("vtt"));
 ui.benchmark.addEventListener("click", benchmark);
+ui.timestamps.addEventListener("change", () => {
+  if (!ui.transcript.hidden) renderTranscript();
+});
 ui["browser-language"].addEventListener("change", () => {
-  selectLanguage(ui["browser-language"].checked ? browserLanguage : "auto");
+  const checked = ui["browser-language"].checked;
+  selectLanguage(checked ? browserLanguage : "auto", checked);
 });
 
 window.addEventListener("resize", positionPicker);
@@ -604,6 +675,9 @@ if (location.hostname === "yunikeil.github.io") {
 }
 window.addEventListener("online", updateConnection);
 window.addEventListener("offline", updateConnection);
+window.addEventListener("pagehide", event => {
+  if (!event.persisted) for (const instance of sessions.values()) instance.dispose();
+});
 updateConnection();
 if ("ResizeObserver" in window) {
   new ResizeObserver(resizeWaveform).observe(ui.waveform);
@@ -618,7 +692,7 @@ try {
   if (browserLanguage) {
     ui["browser-option"].hidden = false;
     ui["browser-option"].title = "Use " + languages[browserLanguage] + " without detecting speech language";
-    selectLanguage(browserLanguage);
+    selectLanguage(browserLanguage, true);
     preload(browserLanguage);
   }
   setupLanguages();
