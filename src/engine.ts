@@ -11,6 +11,7 @@ export interface Engine {
 
 export interface EngineOptions {
   language: string;
+  vocabulary: string;
   modelBaseUrl: string;
   threads: number;
   cache: boolean;

@@ -65,6 +65,8 @@ test('construction is lazy and every writing variant has an upstream asset', () 
 });
 
 test('reject invalid options before downloading anything', () => {
+  for (const vocabulary of ['hello', null, {}, [42], ['a\0b'], [undefined]])
+    assert.throws(() => new Speech({vocabulary}), {code:'OPTIONS'});
   for (const language of ['constructor','__proto__','unknown']) {
     assert.throws(() => new Speech({language}), {code:'LANGUAGE'});
   }

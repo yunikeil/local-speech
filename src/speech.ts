@@ -16,6 +16,18 @@ function validateThreshold(value = DEFAULT_LANGUAGE_THRESHOLD): number {
   return value;
 }
 
+function vocabularyText(words: readonly string[] = []): string {
+  if (!Array.isArray(words)) throw new SpeechError('OPTIONS', 'vocabulary must be an array of strings');
+  const terms = new Set<string>();
+  for (const word of words) {
+    if (typeof word !== 'string' || word.includes('\0'))
+      throw new SpeechError('OPTIONS', 'Vocabulary entries must be strings without null characters');
+    const term = word.trim();
+    if (term) terms.add(term);
+  }
+  return [...terms].join('\n');
+}
+
 function transcript(segment: Segment): Transcript {
   return {...segment, toSRT: () => toSRT(segment.words), toVTT: () => toVTT(segment.words)};
 }
@@ -61,7 +73,10 @@ export class Speech extends Events {
       throw new SpeechError('OPTIONS', 'paragraphs must be a boolean');
     this.secondPass = options.secondPass ?? false;
     this.languageThreshold = validateThreshold(options.languageThreshold);
-    this.options = {language, threads, modelBaseUrl, cache: options.cache ?? true, paragraphs: options.paragraphs ?? true};
+    this.options = {
+      language, threads, modelBaseUrl, vocabulary: vocabularyText(options.vocabulary),
+      cache: options.cache ?? true, paragraphs: options.paragraphs ?? true
+    };
   }
 
   get state(): SpeechState { return this.status; }

@@ -184,9 +184,19 @@ export class TinyASR implements Engine {
 
   private open(live: boolean, notify = true) {
     if (notify && !this.lid) this.publish('language', {language: this.language});
-    return this.bytes(encoder.encode(this.language + '\0'), lang => this.checked((err, n) =>
-      live ? this.x.tinyasr_session_new(this.model, lang, this.x.tinyasr_clock(), 1, 0, err, n)
-           : this.x.tinyasr_file_new(this.model, lang, 4, err, n)));
+    const create = (context: number) => {
+      const handle = this.bytes(encoder.encode(this.language + '\0'), lang => this.checked((err, n) =>
+        live ? this.x.tinyasr_session_new(this.model, lang, this.x.tinyasr_clock(), 1, 0, err, n)
+             : this.x.tinyasr_file_new(this.model, lang, 4, err, n)));
+      if (context) {
+        // Use the highest-priority text slot and TinyASR's default score.
+        const setContext = live ? this.x.tinyasr_session_set_context : this.x.tinyasr_file_set_context;
+        setContext(handle, context, 0, 0, 0);
+      }
+      return handle;
+    };
+    const {vocabulary} = this.options;
+    return vocabulary ? this.bytes(encoder.encode(vocabulary + '\0'), create) : create(0);
   }
 
   private end(at: number) {

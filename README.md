@@ -116,10 +116,13 @@ Each `partial` replaces the current draft. Append each `result` once. The value 
 ```ts
 import { Speech } from 'local-speech';
 
-const result = await Speech.transcribe(file, { language: 'en' });
+const result = await Speech.transcribe(file, {
+  language: 'en',
+  vocabulary: ['LocalSpeech']
+});
 
 console.log(result.text);
-console.log(result.words[0]); // { text: 'Welcome', start: 0.12, end: 0.44 }
+console.log(result.words[0]); // { text: 'Welcome', start: 0.12, end: 0.40 }
 const srt = result.toSRT();
 const vtt = result.toVTT();
 ```
@@ -127,6 +130,12 @@ const vtt = result.toVTT();
 Word times are in seconds from the start of the input. Both subtitle methods return strings. You can edit entries in `result.words` before exporting.
 
 `Speech.transcribe()` releases its resources automatically. For multiple files, reuse `await speech.transcribe(file)` on an instance. The browser decodes each file into memory before recognition, so codec support and practical file size depend on the browser and available RAM.
+
+### Custom vocabulary
+
+Pass names or specialized terms to `new Speech({ vocabulary: ['TinyASR', 'Кузнецов'] })` or to `Speech.transcribe()` as shown above. TinyASR uses these hints when decoding live audio, files and the second pass. They can improve recognition without retraining the model. Exact wording and spelling are not guaranteed.
+
+Click **Try sample** in the demo with **Vocabulary** empty, then enter `LocalSpeech` and run it again. The opening phrase can change from “Welcome to local speech.” to “Welcome to LocalSpeech.” Separate entries with commas or new lines. The demo remembers the field in local storage. Clear it to remove the hints for the next recording or file.
 
 ## Offline use
 
@@ -178,6 +187,7 @@ Pass these options to `new Speech(options)` or `Speech.transcribe(file, options)
 | Option | Default | Behavior |
 | --- | --- | --- |
 | `language` | `'auto'` | Detect one language per recording or specify a code such as `'ru'` |
+| `vocabulary` | `[]` | Favor words from a list of strings. Blank entries and exact duplicates are ignored |
 | `languageThreshold` | `0.51` | Minimum score for an early live language decision, from 0 to 1 |
 | `secondPass` | `false` | Reprocess live audio with full context on `stop()` |
 | `paragraphs` | `true` | Let TinyPar insert line and paragraph breaks in long text |

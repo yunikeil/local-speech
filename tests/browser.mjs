@@ -50,6 +50,9 @@ try {
       assert.equal(await page.locator('#threshold').isVisible(), !isolated);
       assert(await page.locator('#waveform').isVisible());
       assert(await page.locator('#second-pass').isChecked());
+      const vocabulary = page.getByLabel('Vocabulary', {exact:true});
+      const terms = ' TinyASR, Кузнецов,\nLocalSpeech, TinyASR ';
+      await vocabulary.fill(terms);
 
       await page.getByText('No models saved in this browser.').waitFor();
       assert(await page.locator('#storage').isVisible());
@@ -61,6 +64,7 @@ try {
       });
       if (isolated) {
         await page.setInputFiles('#audio-file', 'tests/russian.wav');
+        assert(await vocabulary.isDisabled());
         await page.getByText('Preparing speech model…', {exact:true}).waitFor();
         assert(await page.locator('#browser-language').isDisabled());
         preload.resolve();
@@ -129,8 +133,9 @@ try {
 
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert((await page.evaluate(() => window.phases)).includes('Detecting language…'));
+      assert(await vocabulary.isEnabled());
       assert.match(await page.locator('#transcript-state').innerText(), /^English · \d+%$/);
-      assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
+      assert.match(await page.locator('#transcript-text').innerText(), /LocalSpeech/);
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       await context.unroute('**/models/**');
       const inventory = await page.evaluate(async () => {
@@ -149,6 +154,7 @@ try {
           new MutationObserver(() => window.stages.push(state.textContent)).observe(state,{childList:true});
         });
         await page.click('#record');
+        assert(await vocabulary.isDisabled());
         await page.waitForFunction(() => Number(document.querySelector('#level').getAttribute('aria-valuenow')) > -60);
         assert(await page.locator('#second-pass').isDisabled());
         assert(await page.locator('#threshold').isDisabled());
@@ -159,7 +165,7 @@ try {
         await page.waitForFunction(() => document.querySelector('#transcript-state').textContent.startsWith('English ·'));
         await page.click('#record');
         await page.waitForFunction(() => !document.querySelector('#sample').disabled);
-        assert.match(await page.locator('#transcript-text').innerText(), /local speech|recording|device/i);
+        assert.match(await page.locator('#transcript-text').innerText(), /local ?speech|recording|device/i);
         assert((await page.evaluate(() => window.stages)).includes('Refining transcript…'));
         assert.equal(await page.locator('#warning').isVisible(), false);
         assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
@@ -215,7 +221,7 @@ try {
           const badFile = await instance.transcribe(new Blob(['bad file'])).catch(e => e.code);
           const pending = instance.prepare().catch(e => e.code);
           instance.dispose();
-          const staticResult = await Speech.transcribe(file, {...options,language:'en'});
+          const staticResult = await Speech.transcribe(file, {...options,language:'en',vocabulary:['TinyASR']});
           const denied = new Speech(options);
           const media = navigator.mediaDevices, get = media.getUserMedia;
           media.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
@@ -232,7 +238,7 @@ try {
       await page.context().setOffline(false);
       if (isolated) {
         const live = await page.evaluate(async () => {
-          const s = new Speech({...options,secondPass:true});
+          const s = new Speech({...options,secondPass:true,vocabulary:['LocalSpeech','Кузнецов']});
           let refinements = 0, repeated = 0;
           s.on('refining', () => refinements++);
           s.on('result', () => { if (refinements) repeated++; });
@@ -278,9 +284,10 @@ try {
         assert.equal(live.log.speechstart, live.log.result);
         assert.equal(live.log.speechend, live.log.result);
         assert.match(live.text,/talking/i);
+        assert.match(live.text,/LocalSpeech/);
       } else {
         const mic = await page.evaluate(async () => {
-          const s = new Speech({...options,language:'en'});
+          const s = new Speech({...options,language:'en',vocabulary:['TinyASR']});
           let track;
           const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
           navigator.mediaDevices.getUserMedia = async constraints => {
@@ -302,8 +309,10 @@ try {
         assert.equal(mic.track,'ended');
         assert.match(mic.text,/local speech|recording|device/i);
       }
+      await vocabulary.fill('');
       await page.click('#sample');
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
+      await vocabulary.fill(terms);
       assert.match(await page.locator('#transcript-text').innerText(),/local speech/i);
       const plain = await page.locator('#transcript-text').innerText();
       await page.check('#timestamps');
@@ -365,6 +374,7 @@ try {
       await page.click('#threshold');
       await page.click('#threshold-presets button[value="75"]');
       await reloadDemo();
+      assert.equal(await vocabulary.inputValue(), terms);
       assert.equal(await page.locator('#language-label').innerText(), 'Auto-detect');
       assert.equal(await page.locator('#threshold-label').innerText(), '75%');
       assert.equal(await selectedPreset.getAttribute('value'), '75');
@@ -454,7 +464,7 @@ try {
       assert(!await page.locator('#second-pass').isChecked());
       await page.click('#sample');
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
-      assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
+      assert.match(await page.locator('#transcript-text').innerText(), /LocalSpeech/);
       await page.locator('#model-list li').nth(3).waitFor();
       assert.equal(models().length - beforeReload, 4, 'Recognition reuses the downloaded files');
       console.log('Single and bulk deletion preserve settings and normal startup downloads');

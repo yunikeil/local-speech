@@ -32,7 +32,7 @@ body {
   text-align: center;
 }
 p, h1 { margin: 0; }
-a, button, input {
+a, button, input, textarea {
   color: black;
   background: white;
   border: 0;
@@ -65,6 +65,18 @@ h1 { font-size: clamp(26px, 7vw, 32px); font-weight: 600; letter-spacing: -.035e
 .workspace input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: inherit; }
 .workspace label:has(:disabled) { cursor: default; }
 .preferences { display: flex; flex-wrap: wrap; column-gap: 24px; margin-top: 6px; }
+.workspace .vocabulary { align-items: baseline; gap: 16px; cursor: text; }
+#vocabulary {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  max-height: 9em;
+  padding: 8px 0;
+  border-bottom: 1px solid;
+  resize: vertical;
+  font-size: 16px;
+}
+#vocabulary::placeholder { color: black; opacity: 1; font-size: 13px; }
 #language { font-weight: 570; }
 #language svg { width: 15px; }
 #language:disabled svg { display: none; }

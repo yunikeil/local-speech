@@ -34,6 +34,28 @@ async function loadEngine() {
   return TinyASR;
 }
 
+test('every new live or file decoder receives the UTF-8 vocabulary before decoding', async () => {
+  const TinyASR = await loadEngine();
+  const vocabulary = 'Кузнецов\nLocalSpeech';
+  const engine = new TinyASR({language:'ru', vocabulary}, () => {});
+  const calls = [];
+  let next = 8;
+  engine.memory = new WebAssembly.Memory({initial:1});
+  engine.x = {
+    tinyasr_alloc(size) { const p = next; next += size; return p; },
+    tinyasr_dealloc() {},
+    tinyasr_clock: () => 0,
+    tinyasr_session_new: () => 1,
+    tinyasr_file_new: () => 2,
+    tinyasr_session_set_context: (id, p) => calls.push(['live', id, engine.string(p)]),
+    tinyasr_file_set_context: (id, p) => calls.push(['file', id, engine.string(p)])
+  };
+  engine.start();
+  engine.open(false, false);
+  engine.open(false);
+  assert.deepEqual(calls, [['live',1,vocabulary], ['file',2,vocabulary], ['file',2,vocabulary]]);
+});
+
 test('a revised live guess loads only the final pack and replays every sample once', async () => {
   const TinyASR = await loadEngine();
   const events = [], loads = [], chunks = [];

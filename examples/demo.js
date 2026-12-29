@@ -36,6 +36,7 @@ function saveSettings() {
   try {
     localStorage.setItem(settingsKey, JSON.stringify({
       language: ui["browser-language"].checked ? "browser" : ui.language.value,
+      vocabulary: ui.vocabulary.value,
       threshold: ui["threshold-range"].valueAsNumber,
       secondPass: ui["second-pass"].checked,
       timestamps: ui.timestamps.checked
@@ -59,6 +60,7 @@ function setMode(nextMode) {
   ui["open-file"].disabled = !idle;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle || ui["browser-language"].checked;
+  ui.vocabulary.disabled = !idle;
   ui.threshold.disabled = !idle;
   ui["second-pass"].disabled = !idle;
   ui["browser-language"].disabled = !idle || !browserLanguage;
@@ -437,7 +439,8 @@ function sessionFor(language) {
   if (speech && language === speechLanguage) return speech;
   speech?.dispose();
   speechLanguage = language;
-  const instance = new Speech({language, ...modelOptions});
+  const vocabulary = ui.vocabulary.value.split(/[,\n]/);
+  const instance = new Speech({language, vocabulary, ...modelOptions});
   instance.on("progress", progress => showProgress(instance, progress));
   instance.on("detecting", ({ language, confidence }) => {
     showPhase("Still detecting the language. Keep speaking…");
@@ -712,6 +715,10 @@ ui["threshold-presets"].addEventListener("click", event => {
   ui.threshold.focus({preventScroll:true});
 });
 ui["second-pass"].addEventListener("change", saveSettings);
+ui.vocabulary.addEventListener("input", () => {
+  resetSpeech();
+  saveSettings();
+});
 ui.timestamps.addEventListener("change", () => {
   saveSettings();
   if (!ui.transcript.hidden) renderTranscript();
@@ -769,6 +776,7 @@ try {
   ({ Speech, languages, models } = sdk);
   browserLanguage = sdk.languageForLocale(navigator.language);
   const settings = readSettings();
+  if (typeof settings.vocabulary === "string") ui.vocabulary.value = settings.vocabulary;
   ui.timestamps.checked = settings.timestamps === true;
   ui["second-pass"].checked = settings.secondPass !== false;
   const { threshold, language } = settings;
