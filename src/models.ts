@@ -1,0 +1,70 @@
+import manifest from './manifest.json';
+import { revision } from './catalog.js';
+import { SpeechError, type Progress } from './types.js';
+
+export async function inflate(data: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> {
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).arrayBuffer();
+}
+
+async function unpack(data: Uint8Array<ArrayBuffer>, file: string): Promise<ArrayBuffer> {
+  const info = manifest[file as keyof typeof manifest];
+  if (data.length !== info.size) throw new Error('Expected the original gzip file. Check Content-Encoding.');
+  // Match the Git blob ID from the pinned TinyASR tree, also on cache hits.
+  const header = new TextEncoder().encode('blob ' + data.length + '\0');
+  const bytes = new Uint8Array(header.length + data.length);
+  bytes.set(header);
+  bytes.set(data, header.length);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes));
+  if (Array.from(digest, v => v.toString(16).padStart(2, '0')).join('') !== info.sha)
+    throw new Error('Unexpected model revision or corrupt download');
+  return inflate(data);
+}
+
+export class Models {
+  constructor(private base: string, private cache: boolean, private progress: (p: Progress) => void) {}
+
+  async read(file: string): Promise<ArrayBuffer> {
+    const url = new URL(file, this.base).href;
+    const total = manifest[file as keyof typeof manifest].size;
+    const report = (loaded: number, cached = false) =>
+      this.progress({file, loaded, total, cached, percent: Math.min(100, loaded / total * 100)});
+    let store: Cache | undefined;
+    if (this.cache) {
+      try {
+        store = await caches.open('local-speech-' + revision);
+        const hit = await store.match(url);
+        if (hit) {
+          const model = await unpack(new Uint8Array(await hit.arrayBuffer()), file);
+          report(total, true);
+          return model;
+        }
+      } catch { await store?.delete(url).catch(() => false); }
+    }
+    try {
+      report(0);
+      const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: this.cache ? 'default' : 'no-store' });
+      if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
+      const reader = response.body.getReader();
+      const bytes = new Uint8Array(total);
+      let offset = 0, last = 0;
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (offset + value.length > total) {
+          await reader.cancel();
+          throw new Error('Oversized model. Serve .gz as raw bytes');
+        }
+        bytes.set(value, offset);
+        offset += value.length;
+        if (performance.now() - last >= 80) { report(offset); last = performance.now(); }
+      }
+      const result = await unpack(bytes.subarray(0, offset), file);
+      if (store) await store.put(url, new Response(bytes)).catch(() => undefined);
+      report(total);
+      return result;
+    } catch (error) {
+      throw new SpeechError('MODEL', file + ': ' + (error as Error).message, error);
+    }
+  }
+}
