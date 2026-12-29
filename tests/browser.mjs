@@ -393,6 +393,7 @@ try {
         await store.put('/elsewhere/tinylid.bin.gz', new Response('other directory'));
         await store.put('/models/other.txt', new Response('unrelated'));
       });
+      const settingsBeforeDelete = await page.evaluate(() => JSON.stringify(localStorage));
       page.once('dialog', dialog => dialog.dismiss());
       await page.click('#clear-models');
       assert.equal(await page.locator('#model-list li').count(), 4);
@@ -402,27 +403,32 @@ try {
       await removePack.waitFor({state:'detached'});
       await page.waitForFunction(() => !document.querySelector('#clear-models').disabled);
       assert.equal(await page.locator('#model-list li').count(), 3);
+      assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), settingsBeforeDelete);
       await reloadDemo();
-      assert.equal(await page.locator('#model-list li').count(), 3);
+      await page.locator('#model-list li').nth(startupFiles.length - 1).waitFor();
+      assert.equal(await removePack.isVisible(), isolated);
       page.once('dialog', dialog => dialog.accept());
       await page.click('#clear-models');
       await page.getByText('No models saved in this browser.').waitFor();
-      await reloadDemo();
       assert(!await page.locator('#clear-models').isVisible());
-      assert.equal(await page.locator('#threshold-label').innerText(), '76%');
-      assert(await page.locator('#timestamps').isChecked());
-      assert(!await page.locator('#second-pass').isChecked());
+      assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), settingsBeforeDelete);
       assert.deepEqual(await page.evaluate(async () => {
         const {listCachedModels} = await import('/dist/index.js');
         return Promise.all([listCachedModels('/models'), (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
           (await caches.match('/models/other.txt')).text()]);
       }), [[], 'other directory', 'unrelated']);
-      assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
+      const beforeReload = models().length;
+      await reloadDemo();
+      await page.locator('#model-list li').nth(startupFiles.length - 1).waitFor();
+      assert.equal(models().length - beforeReload, startupFiles.length);
+      assert.equal(await page.locator('#threshold-label').innerText(), '76%');
+      assert(await page.locator('#timestamps').isChecked());
+      assert(!await page.locator('#second-pass').isChecked());
       await page.click('#sample');
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
       await page.locator('#model-list li').nth(3).waitFor();
-      console.log('Scoped single and bulk model deletion, cancellation and on-demand download OK');
+      console.log('Single and bulk deletion preserve settings and normal startup downloads');
       if (!isolated) {
         await page.goto(server.url + '/examples/dictation.html');
         await page.uncheck('#commands');

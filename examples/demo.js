@@ -11,8 +11,6 @@ let Speech;
 let languages;
 let listCachedModels;
 let deleteCachedModels;
-let cachedModels = [];
-let preloadCachedOnly = false;
 let browserLanguage;
 const sessions = new Map();
 let speech;
@@ -334,7 +332,7 @@ function setupLanguages() {
 async function removeModels(file, name) {
   if (mode !== "idle") return;
   const target = file ? name : "all downloaded models";
-  if (!confirm("Delete " + target + " from this browser? Models will download again when needed.")) return;
+  if (!confirm(`Delete ${target} from this browser?`)) return;
   setMode("deleting");
   clearError();
   // Stop background downloads and release any in-memory copies before deleting.
@@ -343,14 +341,33 @@ async function removeModels(file, name) {
   speech = undefined;
   try {
     await deleteCachedModels(modelBaseUrl, file);
-    preloadCachedOnly = true;
-    saveSettings({preloadCachedOnly});
   } catch (error) {
     showError(error);
   } finally {
     await updateModels();
     setMode("idle");
   }
+}
+
+const modelNames = {
+  "silero_vad.onnx.gz": "Silero VAD",
+  "tinylid.bin.gz": "TinyLID",
+  "tinypar.tpar.gz": "TinyPar"
+};
+
+function modelRow({file, size, languages: codes}) {
+  const labels = codes.map(code => languages[code].split(" (")[0]);
+  const name = modelNames[file] || [...new Set(labels)].join(", ") || file;
+  const row = ui["model-row"].content.firstElementChild.cloneNode(true);
+  row.title = file;
+  row.querySelector(".model-name").textContent = name;
+  row.querySelector(".model-size").textContent = bytesLabel(size);
+  const remove = row.querySelector("button");
+  remove.title = "Delete " + name;
+  remove.setAttribute("aria-label", remove.title);
+  remove.disabled = mode !== "idle";
+  remove.addEventListener("click", () => removeModels(file, name));
+  return row;
 }
 
 let storageCheck = 0;
@@ -362,32 +379,15 @@ async function updateModels() {
   try {
     const models = await listCachedModels(modelBaseUrl);
     if (check !== storageCheck) return;
-    cachedModels = models;
-    const detectors = {"silero_vad.onnx.gz":"Silero VAD", "tinylid.bin.gz":"TinyLID", "tinypar.tpar.gz":"TinyPar"};
-    models.sort((a, b) => Number(!!detectors[b.file]) - Number(!!detectors[a.file]));
-    list.replaceChildren(...models.map(({file, size, languages: codes}) => {
-      const labels = [...new Set(codes.map(code => languages[code].split(" (")[0]))];
-      const row = document.createElement("li");
-      row.title = file;
-      const name = document.createElement("span");
-      name.textContent = detectors[file] || labels.join(", ") || file;
-      const weight = document.createElement("span");
-      weight.textContent = bytesLabel(size);
-      const remove = ui["delete-model"].content.firstElementChild.cloneNode(true);
-      remove.title = "Delete " + name.textContent;
-      remove.setAttribute("aria-label", remove.title);
-      remove.disabled = mode !== "idle";
-      remove.addEventListener("click", () => removeModels(file, name.textContent));
-      row.append(name, weight, remove);
-      return row;
-    }));
+    // Show shared tools before language packs.
+    models.sort((a, b) => Number(a.languages.length > 0) - Number(b.languages.length > 0));
+    list.replaceChildren(...models.map(modelRow));
     total.textContent = bytesLabel(models.reduce((n, m) => n + m.size, 0));
     ui["clear-models"].hidden = !models.length;
     message.hidden = models.length > 0;
     message.textContent = "No models saved in this browser.";
   } catch {
     if (check !== storageCheck) return;
-    cachedModels = [];
     ui["clear-models"].hidden = true;
     list.replaceChildren();
     total.textContent = "";
@@ -488,12 +488,6 @@ function sessionFor(language) {
 }
 
 function preload(language) {
-  // After deletion, only warm complete cached sessions. Explicit use still downloads missing files.
-  if (preloadCachedOnly) {
-    const has = file => cachedModels.some(model => model.file === file);
-    if (!has("silero_vad.onnx.gz") || !has("tinypar.tpar.gz")) return;
-    if (language === "auto" ? !has("tinylid.bin.gz") : !cachedModels.some(m => m.languages.includes(language))) return;
-  }
   const instance = sessionFor(language);
   void instance.prepare().catch(() => {
     if (sessions.get(language) === instance && instance.state === "idle") {
@@ -762,7 +756,6 @@ try {
   ({ Speech, languages, listCachedModels, deleteCachedModels } = sdk);
   browserLanguage = sdk.languageForLocale(navigator.language);
   const settings = readSettings();
-  preloadCachedOnly = settings.preloadCachedOnly === true;
   ui.timestamps.checked = settings.timestamps === true;
   ui["second-pass"].checked = settings.secondPass !== false;
   const { threshold, language } = settings;
@@ -778,8 +771,7 @@ try {
     selectLanguage(browserLanguage || "auto", Boolean(browserLanguage));
   }
   setupLanguages();
-  if (preloadCachedOnly) await updateModels();
-  else void updateModels();
+  void updateModels();
   window.addEventListener("focus", updateModels);
   setMode("idle");
   if (browserLanguage) preload(browserLanguage);

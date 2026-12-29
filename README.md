@@ -41,7 +41,7 @@ The preload is specific to the demo. Importing the SDK makes no requests. To use
 
 Search by name, local spelling or language code in the language picker. For example, `Russian`, `русский` and `ru` all select the same language. The **Downloaded models** list updates automatically and shows each file’s compressed size and the total for this browser. Shared packs appear as one row.
 
-Use the trash icon to delete one file or **Delete all** to clear the listed models. Deleting a shared pack affects every language in its row. After deletion the demo only preloads complete sets of cached models. Starting recognition downloads any missing files it needs. Deletion leaves your settings and the current transcript intact.
+Use the trash icon to delete one file or **Delete all** to clear the listed models. Deleting a shared pack affects every language in its row. Your settings and transcript stay intact. Reloading the page downloads any missing startup models as usual.
 
 The demo server listens on loopback. It downloads missing model files from a pinned GitHub revision and verifies them. `npm run models -- en ru es` preloads those languages plus TinyLID, Silero VAD and TinyPar. Use `npm run models -- --all` for all packs, about 1.3 GB. To exercise the single-thread fallback use `npm run demo -- --single`.
 
