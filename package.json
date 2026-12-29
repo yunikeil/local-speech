@@ -1,13 +1,44 @@
 {
   "name": "local-speech",
   "version": "0.1.0",
-  "private": true,
+  "description": "Offline speech recognition, live captions and timestamped transcripts in the browser with TinyASR.",
   "type": "module",
+  "license": "Apache-2.0",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "NOTICE",
+    "LICENSE",
+    "THIRD_PARTY.md"
+  ],
+  "keywords": [
+    "speech-to-text",
+    "tinyasr",
+    "offline",
+    "transcription",
+    "wasm",
+    "subtitles",
+    "voice-activity-detection"
+  ],
   "scripts": {
-    "test": "tsc --noEmit && node --test tests/*.test.mjs"
+    "build": "tsc && node scripts/build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "demo": "node scripts/server.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "models": "node scripts/models.mjs",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "esbuild": "^0.27.0",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "playwright": "^1.57.0"
   }
 }

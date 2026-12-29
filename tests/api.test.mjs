@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Speech, SpeechError, languages } from '../dist/index.js';
+import { catalog } from '../src/catalog.ts';
+import manifest from '../src/manifest.json' with {type:'json'};
+
+test('construction is lazy and every writing variant has an upstream asset', () => {
+  for (const [code, label] of Object.entries(languages)) {
+    assert.ok(label);
+    assert.ok(manifest[catalog[code][0]]);
+    const speech = new Speech({language:code});
+    assert.equal(speech.state,'idle');
+    assert.equal(speech.threads,0);
+    speech.dispose();
+  }
+});
+
+test('reject invalid options before downloading anything', () => {
+  for (const language of ['constructor','__proto__','unknown']) {
+    assert.throws(() => new Speech({language}), {code:'LANGUAGE'});
+  }
+  for (const threads of [0,1.5,17]) assert.throws(() => new Speech({threads}), {code:'OPTIONS'});
+  assert.throws(() => new Speech({modelBaseUrl:'file:///models/'}), {code:'OPTIONS'});
+});
+
+test('missing browser capabilities, unsubscribe, and disposal', async () => {
+  const speech = new Speech({language:'ru'});
+  const errors = [];
+  const off = speech.on('error', error => errors.push(error));
+  await assert.rejects(speech.prepare(), {code:'UNSUPPORTED'});
+  assert(errors[0] instanceof SpeechError);
+  off();
+  await assert.rejects(speech.prepare(), {code:'UNSUPPORTED'});
+  assert.equal(errors.length,1);
+  assert.equal((await speech.stop()).text,'');
+  speech.dispose();
+  speech.dispose();
+  assert.equal(speech.state,'disposed');
+  await assert.rejects(speech.start(), {code:'DISPOSED'});
+  await assert.rejects(speech.transcribe(new Blob()), {code:'DISPOSED'});
+});
