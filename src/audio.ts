@@ -1,4 +1,6 @@
 import workletSource from './worklet.ts?inline';
+import { readWave } from './wav.js';
+import { readMp3 } from './mp3.js';
 
 const sampleRate = 16_000;
 const drainTimeoutMs = 3_000;
@@ -15,15 +17,62 @@ function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   return Promise.race([operation, canceled]).finally(() => signal.removeEventListener('abort', onAbort));
 }
 
-export async function decodeAudio(file: Blob, signal: AbortSignal): Promise<Float32Array> {
+export async function* decodeChunks(file: Blob, signal: AbortSignal) {
   signal.throwIfAborted();
   if (typeof OfflineAudioContext === 'undefined') {
     throw new DOMException('Audio decoding requires OfflineAudioContext.', 'NotSupportedError');
   }
 
+  const context = new OfflineAudioContext(1, 1, sampleRate);
+  const wave = await readWave(file, signal);
+  const block = 5 * sampleRate;
+  if (!wave) {
+    const mp3 = file.size > 65536 && await readMp3(file, signal);
+    if (mp3) {
+      for (const window of mp3.windows()) {
+        signal.throwIfAborted();
+        const samples = await decodeAudio(context, window.file, signal);
+        const {skip, length} = window;
+        if (samples.length < skip + length) throw new Error('Incomplete MP3 decode');
+        yield {pcm:samples.slice(skip, skip + length), total:mp3.total};
+      }
+      return;
+    }
+    // decodeAudioData needs a complete container for compressed formats.
+    const samples = await decodeAudio(context, file, signal);
+    const total = samples.length;
+    if (!total) throw new Error('Empty audio file');
+    for (let start = 0; start < total; start += block) {
+      signal.throwIfAborted();
+      yield {pcm: samples.slice(start, start + block), total};
+    }
+    return;
+  }
+
+  // Whole-second windows preserve the resampler phase at every sample rate.
+  // Decode extra audio on both sides for its filter, then discard the overlap.
+  const {rate, frames} = wave;
+  const total = Math.ceil(frames * sampleRate / rate);
+  const guard = rate === sampleRate ? 0 : rate;
+  for (let start = 0; start < total; start += block) {
+    signal.throwIfAborted();
+    const frame = start / sampleRate * rate;
+    const from = Math.max(0, frame - guard);
+    const to = Math.min(frames, frame + 5 * rate + guard);
+    const samples = await decodeAudio(context, wave.slice(from, to), signal);
+    const skip = (frame - from) / rate * sampleRate;
+    const length = Math.min(block, total - start);
+    // Browsers can round a fractional final frame down by one sample.
+    if (samples.length < skip + length - 1) throw new Error('Incomplete WAV decode');
+    const pcm = new Float32Array(length);
+    pcm.set(samples.subarray(skip, skip + length));
+    yield {pcm, total};
+  }
+}
+
+async function decodeAudio(context: OfflineAudioContext, file: Blob, signal: AbortSignal): Promise<Float32Array> {
   const bytes = await abortable(file.arrayBuffer(), signal);
   signal.throwIfAborted();
-  const context = new OfflineAudioContext(1, 1, sampleRate);
   const audio = await abortable(context.decodeAudioData(bytes), signal);
   signal.throwIfAborted();
   if (audio.numberOfChannels === 1) return audio.getChannelData(0);

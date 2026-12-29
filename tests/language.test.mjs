@@ -37,7 +37,7 @@ async function loadEngine() {
 test('every new live or file decoder receives the UTF-8 vocabulary before decoding', async () => {
   const TinyASR = await loadEngine();
   const vocabulary = 'Кузнецов\nLocalSpeech';
-  const engine = new TinyASR({language:'ru', vocabulary}, () => {});
+  const engine = new TinyASR({language:'ru', vocabulary, context:'Разработка', vocabularyWeight:2, beam:8, lowCpu:true}, () => {});
   const calls = [];
   let next = 8;
   engine.memory = new WebAssembly.Memory({initial:1});
@@ -45,15 +45,18 @@ test('every new live or file decoder receives the UTF-8 vocabulary before decodi
     tinyasr_alloc(size) { const p = next; next += size; return p; },
     tinyasr_dealloc() {},
     tinyasr_clock: () => 0,
-    tinyasr_session_new: () => 1,
-    tinyasr_file_new: () => 2,
-    tinyasr_session_set_context: (id, p) => calls.push(['live', id, engine.string(p)]),
-    tinyasr_file_set_context: (id, p) => calls.push(['file', id, engine.string(p)])
+    tinyasr_session_new: (m, lang, clock, beam, lowCpu) => {
+      assert.deepEqual([beam,lowCpu], [8,1]);
+      return 1;
+    },
+    tinyasr_file_new: (m, lang, beam) => { assert.equal(beam, 8); return 2; },
+    tinyasr_session_set_context: (id, p, c, caption, w) => calls.push([id, engine.string(p), engine.string(c), caption, w]),
+    tinyasr_file_set_context: (id, p, c, caption, w) => calls.push([id, engine.string(p), engine.string(c), caption, w])
   };
   engine.start();
   engine.open(false, false);
   engine.open(false);
-  assert.deepEqual(calls, [['live',1,vocabulary], ['file',2,vocabulary], ['file',2,vocabulary]]);
+  assert.deepEqual(calls, [1,2,2].map(id => [id, vocabulary, 'Разработка', 0, 2]));
 });
 
 test('a revised live guess loads only the final pack and replays every sample once', async () => {
@@ -70,11 +73,11 @@ test('a revised live guess loads only the final pack and replays every sample on
   engine.start(undefined, 0.75);
   const audio = Float32Array.from({length:5 * 16000 + 320}, (_, i) => i);
   await engine.push(audio.subarray(0, 3 * 16000));
-  assert.deepEqual(events, [['detecting', {language:'be', confidence:0.57, nextCheckSeconds:5}]]);
+  assert.deepEqual(events, [['detecting', {language:'be', confidence:0.57, candidates:[{language:'be',confidence:0.57}], nextCheckSeconds:5}]]);
   assert.deepEqual(loads, []);
   assert.equal(chunks.length, 0);
   await engine.push(audio.subarray(3 * 16000));
-  assert.deepEqual(loads, [['ru', 0.91]]);
+  assert.deepEqual(loads, [['ru', 0.91, undefined, [{language:'ru',confidence:0.91}]]]);
   assert.deepEqual(Float32Array.from(chunks.flatMap(chunk => [...chunk])), audio);
 });
 
@@ -82,7 +85,7 @@ test('a trailing partial after end-of-turn cannot restart the same speech interv
   const TinyASR = await loadEngine();
   const boundaries = [];
   const engine = new TinyASR({language:'auto'}, (name, data) => {
-    if (name === 'speechstart' || name === 'speechend') boundaries.push([name, data.at]);
+    if (name === 'speechstart' || name === 'speechend') boundaries.push([name, data]);
   });
   const word = {text:'Hello.',start:0.12,end:1.48};
   const next = {text:'Again.',start:2.24,end:4.52};
@@ -94,7 +97,8 @@ test('a trailing partial after end-of-turn cannot restart the same speech interv
   engine.start();
   engine.events([{type:'partial', open:[word], tail:[]}]);
   assert.deepEqual(boundaries, [
-    ['speechstart',0.12], ['speechend',1.72], ['speechstart',2.24], ['speechend',4.52], ['speechstart',0.12]
+    ['speechstart',{at:0.12}], ['speechend',{at:1.72,confidence:0.9}],
+    ['speechstart',{at:2.24}], ['speechend',{at:4.52}], ['speechstart',{at:0.12}]
   ]);
 });
 

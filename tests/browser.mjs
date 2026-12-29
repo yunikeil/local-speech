@@ -10,6 +10,67 @@ const args = [
   '--autoplay-policy=no-user-gesture-required'
 ];
 const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome', args});
+
+function assertProgress(events) {
+  assert.equal(events[0].percent, 0);
+  assert.equal(events.at(-1).percent, 100);
+  assert.equal(events.at(-1).position, events.at(-1).duration);
+  assert(events.some(e => e.percent > 0 && e.percent < 100));
+  for (const [i, event] of events.entries()) {
+    assert(event.duration > 0 && event.duration === events[0].duration);
+    if (i) assert(event.position >= events[i-1].position && event.percent >= events[i-1].percent);
+  }
+}
+
+async function checkDetection(server) {
+  const page = await browser.newPage();
+  const downloads = [];
+  page.context().on('request', r => {
+    if (r.url().includes('/models/')) downloads.push(r.url().split('/').at(-1));
+  });
+  try {
+    await page.route('**/detect-test', r => r.fulfill({contentType:'text/html', body:'<p>Detection</p>'}));
+    await page.goto(server.url + '/detect-test');
+    const detection = await page.evaluate(async () => {
+      const {Speech} = await import('/dist/index.js');
+      const options = {language:['ru','en','en'], languageMode:'accurate', modelBaseUrl:'/models/'};
+      const sample = await (await fetch('/examples/sample.wav')).blob();
+      const bytes = new Uint8Array(await sample.arrayBuffer());
+      const header = new DataView(bytes.buffer);
+      const data = new TextDecoder().decode(bytes).indexOf('data') + 8;
+      const silence = new Blob([new Uint8Array(header.getUint32(28,true) * 32)]);
+      function wav(audio) {
+        header.setUint32(4, data + audio.size - 8, true);
+        header.setUint32(data - 4, audio.size, true);
+        return new Blob([bytes.subarray(0,data), audio]);
+      }
+      const delayed = wav(new Blob([silence, sample.slice(data)]));
+      delayed.arrayBuffer = () => { throw new Error('Unexpected full file read'); };
+      Object.assign(window, {Speech, delayed, options});
+      return {
+        silent: await Speech.detectLanguage(wav(silence), options),
+        found: await Speech.detectLanguage(delayed, options)
+      };
+    });
+    assert.equal(detection.silent, null);
+    assert.equal(detection.found.language, 'en');
+    assert.deepEqual(detection.found.candidates.map(c => c.language), ['en','ru']);
+    assert.equal(detection.found.confidence, detection.found.candidates[0].confidence);
+    assert.deepEqual(downloads.sort(), ['silero_vad.onnx.gz','tinylid.bin.gz']);
+    const result = await page.evaluate(async () => {
+      const progress = [];
+      const s = new Speech({...options, quality:'high', context:'LocalSpeech', vocabularyWeight:1.75});
+      s.on('transcribing', e => progress.push(e));
+      const transcript = await s.transcribe(delayed);
+      s.dispose();
+      return {text:transcript.text, start:transcript.words[0].start, progress};
+    });
+    assert.match(result.text, /LocalSpeech/);
+    assert(result.start >= 32 && result.start < 33);
+    assertProgress(result.progress);
+    console.log('Detection without ASR, restricted candidates, leading silence and file progress OK');
+  } finally { await page.close(); }
+}
 const ru = (await readFile('tests/russian.wav')).toString('base64');
 const errors = [];
 try {
@@ -18,6 +79,7 @@ try {
     const server = await serve({isolated});
     const page = await browser.newPage({locale: isolated ? 'ru-RU' : 'cy-GB'});
     try {
+      if (isolated) await checkDetection(server);
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', m => { if (m.type() === 'warning') console.warn(m.text()); });
       const requests = [];
@@ -238,7 +300,10 @@ try {
       await page.context().setOffline(false);
       if (isolated) {
         const live = await page.evaluate(async () => {
-          const s = new Speech({...options,secondPass:true,vocabulary:['LocalSpeech','Кузнецов']});
+          const s = new Speech({...options,secondPass:true,lowCpu:true,vocabulary:['LocalSpeech','Кузнецов']});
+          const progress = [], turns = [];
+          s.on('transcribing', e => progress.push(e));
+          s.on('speechend', e => turns.push(e));
           let refinements = 0, repeated = 0;
           s.on('refining', () => refinements++);
           s.on('result', () => { if (refinements) repeated++; });
@@ -267,9 +332,11 @@ try {
           track.stop();
           await context.close();
           s.dispose();
-          return {text:a.text,language:a.language,score:a.languageConfidence,refinements,repeated,guesses,selected,boundaries,same:a===b,busy,preserved,log};
+          return {text:a.text,language:a.language,score:a.languageConfidence,refinements,repeated,guesses,selected,boundaries,same:a===b,busy,preserved,log,progress,turns};
         });
         console.log('MediaStream',live);
+        assertProgress(live.progress);
+        assert(live.turns.some(e => e.confidence > 0.5 && e.confidence <= 1));
         assert.equal(live.preserved,'live');
         assert.equal(live.busy,'BUSY');
         assert.equal(live.language,'en');
@@ -278,7 +345,10 @@ try {
         assert.deepEqual(live.guesses.map(g => g.nextCheckSeconds), [5, 10].slice(0, live.guesses.length));
         assert(live.guesses.every(g => g.confidence < 0.51));
         if (live.guesses.length < 2) assert(live.score >= Math.fround(0.51));
-        assert.deepEqual(live.selected, [{language:'en', confidence:live.score}]);
+        assert.equal(live.selected.length, 1);
+        assert.equal(live.selected[0].language, 'en');
+        assert.equal(live.selected[0].confidence, live.score);
+        assert.equal(live.selected[0].candidates[0].language, 'en');
         assert.equal(live.text.match(/welcome/ig)?.length, 1);
         assert(live.same && Object.values(live.log).every(n => n > 0));
         assert.equal(live.log.speechstart, live.log.result);
@@ -287,7 +357,7 @@ try {
         assert.match(live.text,/LocalSpeech/);
       } else {
         const mic = await page.evaluate(async () => {
-          const s = new Speech({...options,language:'en',vocabulary:['TinyASR']});
+          const s = new Speech({...options,language:'en',quality:'fast',vocabulary:['TinyASR']});
           let track;
           const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
           navigator.mediaDevices.getUserMedia = async constraints => {

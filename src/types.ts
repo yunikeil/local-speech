@@ -1,6 +1,16 @@
 export interface SpeechOptions {
-  /** A TinyASR language code, or 'auto' to identify one language per recording. */
-  language?: string;
+  /** One code, 'auto', or an ordered list of candidates for detection. */
+  language?: string | readonly string[];
+  /** Accurate mode pads short utterances to TinyLID's training window. */
+  languageMode?: 'fast' | 'accurate';
+  /** Beam width for full-context decoding. Live partials are always greedy. */
+  quality?: 'fast' | 'balanced' | 'high';
+  /** Ask TinyASR to reduce compute during live capture. */
+  lowCpu?: boolean;
+  /** Background text for the decoder, below vocabulary terms in priority. */
+  context?: string;
+  /** Positive context bias score for both vocabulary and context. Default 1.5. */
+  vocabularyWeight?: number;
   /** Names and terms to favor during recognition. Hints do not constrain the output. */
   vocabulary?: readonly string[];
   /** Confidence for early live language selection, in [0, 1]. Default 0.51. */
@@ -15,6 +25,26 @@ export interface SpeechOptions {
   secondPass?: boolean;
   /** Use TinyPar to format long transcripts. Default true. */
   paragraphs?: boolean;
+}
+
+export type DetectLanguageOptions = Pick<SpeechOptions, 'languageMode' | 'threads' | 'modelBaseUrl' | 'cache'> & {
+  language?: 'auto' | readonly string[];
+};
+
+export interface LanguageCandidate {
+  language: string;
+  confidence: number;
+}
+
+export interface LanguageDetection extends LanguageCandidate {
+  candidates: LanguageCandidate[];
+}
+
+export interface TranscriptionProgress {
+  /** Decoded position and input duration in seconds. */
+  position: number;
+  duration: number;
+  percent: number;
 }
 
 export interface Word {
@@ -65,13 +95,14 @@ export interface SpeechEvents {
   refining: Segment;
   /** Optional processing failed. The unmodified recognition result remains available. */
   warning: { feature: 'secondPass' | 'paragraphs' | 'cleanup'; message: string };
-  language: { language: string; confidence?: number };
+  language: { language: string; confidence?: number; candidates?: LanguageCandidate[] };
   /** The current guess needs more audio. No language pack has been selected yet. */
-  detecting: { language: string; confidence: number; nextCheckSeconds: number };
+  detecting: LanguageDetection & { nextCheckSeconds: number };
+  transcribing: TranscriptionProgress;
   progress: Progress;
   level: { rms: number };
   speechstart: { at: number };
-  speechend: { at: number };
+  speechend: { at: number; confidence?: number };
   error: SpeechError;
 }
 

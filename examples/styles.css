@@ -32,7 +32,7 @@ body {
   text-align: center;
 }
 p, h1 { margin: 0; }
-a, button, input, textarea {
+a, button, input, textarea, select {
   color: black;
   background: white;
   border: 0;
@@ -66,7 +66,7 @@ h1 { font-size: clamp(26px, 7vw, 32px); font-weight: 600; letter-spacing: -.035e
 .workspace label:has(:disabled) { cursor: default; }
 .preferences { display: flex; flex-wrap: wrap; column-gap: 24px; margin-top: 6px; }
 .workspace .vocabulary { align-items: baseline; gap: 16px; cursor: text; }
-#vocabulary {
+textarea {
   flex: 1;
   min-width: 0;
   field-sizing: content;
@@ -76,7 +76,23 @@ h1 { font-size: clamp(26px, 7vw, 32px); font-weight: 600; letter-spacing: -.035e
   resize: vertical;
   font-size: 16px;
 }
-#vocabulary::placeholder { color: black; opacity: 1; font-size: 13px; }
+textarea::placeholder, #filter-search::placeholder { color: black; opacity: 1; font-size: 13px; }
+.tools { position: relative; margin-top: 6px; }
+summary { cursor: pointer; min-height: 44px; padding-block: 11px; }
+#more-options > summary { width: fit-content; }
+#detect-language { position: absolute; top: 0; right: 0; min-height: 44px; }
+#speech-options { min-width: 0; border: 0; padding: 0; margin: 0; }
+#speech-options select, #vocabulary-weight, #language-limit { margin-left: auto; }
+#speech-options select { min-height: 36px; text-align: right; cursor: pointer; }
+#vocabulary-weight { width: 5em; border-bottom: 1px solid; text-align: right; font-size: 16px; }
+#language-limit { float: right; }
+.filter-tools { display: flex; gap: 12px; border-bottom: 1px solid; }
+#filter-search { flex: 1; min-width: 0; line-height: 42px; font-size: 16px; }
+#language-options { max-height: 200px; overflow: auto; overscroll-behavior: contain; }
+#language-options label { min-height: 36px; }
+#language-options small { margin-left: auto; }
+#speech-options p { font-size: 13px; margin-block: 6px 12px; }
+#language-result { font-size: 14px; padding-block: 8px; overflow-wrap: anywhere; }
 #language { font-weight: 570; }
 #language svg { width: 15px; }
 #language:disabled svg { display: none; }
@@ -170,7 +186,7 @@ canvas { display: block; width: 100%; height: 72px; }
 #storage button:disabled { opacity: .4; }
 .is-drop-target { outline: 1px dashed black; outline-offset: 6px; }
 #error, #warning, #download, #benchmark-result, #connection { font-size: 14px; margin: 12px 0; overflow-wrap: anywhere; }
-#download { margin-top: 24px; }
+#download, #transcribing { margin-top: 24px; font-size: 14px; }
 progress { appearance: none; display: block; width: 100%; height: 4px; border: 1px solid black; margin-bottom: 8px; }
 progress::-webkit-progress-bar { background: white; }
 progress::-webkit-progress-value { background: black; }

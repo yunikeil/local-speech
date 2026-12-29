@@ -129,11 +129,47 @@ const vtt = result.toVTT();
 
 Word times are in seconds from the start of the input. Both subtitle methods return strings. You can edit entries in `result.words` before exporting.
 
-`Speech.transcribe()` releases its resources automatically. For multiple files, reuse `await speech.transcribe(file)` on an instance. The browser decodes each file into memory before recognition, so codec support and practical file size depend on the browser and available RAM.
+`Speech.transcribe()` releases its resources automatically. For multiple files, reuse `await speech.transcribe(file)` on an instance.
+
+### Detect a language
+
+```ts
+import { Speech } from 'local-speech';
+
+const detection = await Speech.detectLanguage(file, {
+  language: ['ru', 'en'],
+  languageMode: 'accurate'
+});
+if (detection) console.log(detection.language, detection.confidence, detection.candidates);
+```
+
+Detection loads only Silero VAD and TinyLID. Silence returns `null`. Omit `language` to consider all supported languages. The same list works for live and file transcription. Each recording uses one language. For scripts sharing a single detector score, the first listed variant wins.
+
+`candidates` contains language codes and confidence scores in descending order. Scores can sum to less than one because TinyLID reserves probability for other languages. In the demo, choose **More options → Limit detection** to set a shortlist, then **Detect language** to try a file without transcribing it.
+
+### Large files and progress
+
+```ts
+import { Speech } from 'local-speech';
+
+const speech = new Speech({ language: ['ru', 'en'], quality: 'high' });
+speech.on('transcribing', ({ percent }) => console.log(Math.floor(percent)));
+try {
+  console.log((await speech.transcribe(file)).text);
+} finally {
+  speech.dispose();
+}
+```
+
+Local Speech decodes uncompressed PCM and float WAV (including RF64) and common CBR/VBR MP3 files in windows. MP3 requires an initial scan to index frames. The worker requests up to five seconds of decoded audio at a time. Auto-detection buffers a short window to identify the language. The output text and word timings grow with the recording.
+
+Small or unsupported MP3 layouts and other browser-supported formats use whole-file Web Audio decoding. Their size is limited by available memory. Progress tracks decoded speech in the file or second pass. Indexing and model downloads are separate.
 
 ### Custom vocabulary
 
 Pass names or specialized terms to `new Speech({ vocabulary: ['TinyASR', 'Кузнецов'] })` or to `Speech.transcribe()` as shown above. TinyASR uses these hints when decoding live audio, files and the second pass. They can improve recognition without retraining the model. Exact wording and spelling are not guaranteed.
+
+Use `context` for background text such as a meeting title or project description. Explicit vocabulary takes priority. `vocabularyWeight` adjusts the strength of both hints. Larger values can introduce unwanted words.
 
 Click **Try sample** in the demo with **Vocabulary** empty, then enter `LocalSpeech` and run it again. The opening phrase can change from “Welcome to local speech.” to “Welcome to LocalSpeech.” Separate entries with commas or new lines. The demo remembers the field in local storage. Clear it to remove the hints for the next recording or file.
 
@@ -186,7 +222,12 @@ Pass these options to `new Speech(options)` or `Speech.transcribe(file, options)
 
 | Option | Default | Behavior |
 | --- | --- | --- |
-| `language` | `'auto'` | Detect one language per recording or specify a code such as `'ru'` |
+| `language` | `'auto'` | Detect automatically, limit detection with `['ru', 'en']` or fix a single code such as `'ru'` |
+| `languageMode` | `'fast'` | `'accurate'` pads short clips to TinyLID's 30-second training window, using more CPU |
+| `quality` | `'balanced'` | Beam width for full-context passes. `'fast'` uses 1, `'balanced'` uses 4 and `'high'` uses 8. Live partials stay greedy |
+| `lowCpu` | `false` | Enable TinyASR's low CPU mode for live sessions |
+| `context` | `''` | Supply background text for recognition |
+| `vocabularyWeight` | `1.5` | Positive score for vocabulary and context |
 | `vocabulary` | `[]` | Favor words from a list of strings. Blank entries and exact duplicates are ignored |
 | `languageThreshold` | `0.51` | Minimum score for an early live language decision, from 0 to 1 |
 | `secondPass` | `false` | Reprocess live audio with full context on `stop()` |
@@ -226,10 +267,12 @@ TinyPar considers breaks after about 300 characters. The final text includes new
 | Event | Payload |
 | --- | --- |
 | `partial`, `result` | `{ text, words, language, languageConfidence? }` |
-| `speechstart`, `speechend` | `{ at }` in seconds from the start of the stream |
+| `speechstart` | `{ at }` in seconds from the start of the stream |
+| `speechend` | `{ at, confidence? }` with an end-of-turn probability when the engine supplies one |
 | `level` | `{ rms }` for a microphone or stream level meter |
-| `detecting` | `{ language, confidence, nextCheckSeconds }` while waiting for more audio |
-| `language` | `{ language, confidence? }` once selected |
+| `detecting` | `{ language, confidence, candidates, nextCheckSeconds }` while waiting for more audio |
+| `language` | `{ language, confidence?, candidates? }` once selected |
+| `transcribing` | `{ percent, position, duration }` during file recognition and second pass. Times are in seconds |
 | `progress` | `{ file, loaded, total, percent, cached }` for each model file |
 | `refining` | The complete live segment before a second pass |
 | `warning` | `{ feature, message }` when an optional step fails |

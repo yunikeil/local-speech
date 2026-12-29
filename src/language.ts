@@ -1,7 +1,10 @@
 // Scores are TinyLID probabilities over the supported codes, not word accuracy.
-export interface Prediction {
-  language: string;
-  confidence: number;
+import type { LanguageCandidate } from './types.js';
+export type Prediction = LanguageCandidate;
+
+// TinyLID distinguishes the two Kurdish varieties but shares scores across scripts.
+export function detectorCode(code: string): string {
+  return code.startsWith('ku-') ? code : code.split(/[-_]/)[0];
 }
 
 export const DEFAULT_LANGUAGE_THRESHOLD = 0.51;

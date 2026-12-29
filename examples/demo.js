@@ -7,6 +7,7 @@ const preload = new AbortController();
 const sampleUrl = new URL("./sample.wav", import.meta.url);
 const samples = new Float32Array(112);
 const waveContext = ui.waveform.getContext("2d");
+const languageFilter = new Set();
 let Speech;
 let languages;
 let models;
@@ -32,9 +33,22 @@ function readSettings() {
   }
 }
 
+function recognitionOptions() {
+  const weight = ui["vocabulary-weight"].valueAsNumber;
+  return {
+    languageMode: ui["language-mode"].value,
+    quality: ui.quality.value,
+    lowCpu: ui["low-cpu"].checked,
+    vocabularyWeight: weight > 0 ? weight : 1.5,
+    context: ui.context.value
+  };
+}
+
 function saveSettings() {
   try {
     localStorage.setItem(settingsKey, JSON.stringify({
+      ...recognitionOptions(),
+      languageFilter: [...languageFilter],
       language: ui["browser-language"].checked ? "browser" : ui.language.value,
       vocabulary: ui.vocabulary.value,
       threshold: ui["threshold-range"].valueAsNumber,
@@ -58,6 +72,9 @@ function setMode(nextMode) {
   ui.record.toggleAttribute("data-recording", recording || mode === "stopping");
   ui.record.textContent = recording ? "Stop recording" : mode === "stopping" ? "Finishing…" : "Record";
   ui["open-file"].disabled = !idle;
+  ui["detect-language"].disabled = !idle;
+  ui["speech-options"].disabled = !idle;
+  if (!idle) ui["language-result"].hidden = true;
   ui.sample.disabled = !idle;
   ui.language.disabled = !idle || ui["browser-language"].checked;
   ui.vocabulary.disabled = !idle;
@@ -69,7 +86,10 @@ function setMode(nextMode) {
   if (!idle && ui["threshold-panel"].matches(":popover-open")) ui["threshold-panel"].hidePopover();
   ui.benchmark.disabled = !idle;
   ui.benchmark.textContent = mode === "benchmark" ? "Running…" : "Benchmark";
-  if (idle) ui.download.hidden = true;
+  if (idle) {
+    ui.download.hidden = true;
+    ui.transcribing.hidden = true;
+  }
 }
 
 function showPhase(message) {
@@ -225,7 +245,9 @@ function beginTranscript(state, hint) {
 
 function languageLabel(language, confidence) {
   const name = languages[language] || language;
-  return Number.isFinite(confidence) ? `${name} · ${Math.round(confidence * 100)}%` : name;
+  if (!Number.isFinite(confidence)) return name;
+  const percent = confidence > 0 && confidence < 0.01 ? "<1" : Math.round(confidence * 100);
+  return `${name} · ${percent}%`;
 }
 
 function finishTranscript(transcript) {
@@ -258,10 +280,16 @@ function positionPicker() {
   panel.style.top = (room < 210 ? top : down ? anchor.bottom : anchor.top - panel.offsetHeight) + "px";
 }
 
+function updateLanguageLabel() {
+  const count = languageFilter.size;
+  ui["language-limit"].textContent = count ? count + " selected" : "All languages";
+  ui["language-label"].textContent = languages[ui.language.value] || (count ? "Auto-detect (" + count + ")" : "Auto-detect");
+}
+
 function selectLanguage(code, useBrowser = false) {
   ui.language.value = code;
   ui.threshold.hidden = code !== "auto";
-  ui["language-label"].textContent = languages[code] || "Auto-detect";
+  updateLanguageLabel();
   ui["browser-language"].checked = useBrowser;
   ui.language.disabled = useBrowser || mode !== "idle";
   if (useBrowser && ui.picker.matches(":popover-open")) ui.picker.hidePopover();
@@ -270,6 +298,40 @@ function selectLanguage(code, useBrowser = false) {
     saveSettings();
     ui["benchmark-result"].hidden = true;
   }
+}
+
+function setupLanguageFilter(options, normalize) {
+  const checks = options.map(({code, terms}) => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = code;
+    box.checked = languageFilter.has(code);
+    box.addEventListener("input", () => {
+      if (box.checked) languageFilter.add(code);
+      else languageFilter.delete(code);
+      updateLanguageLabel();
+    });
+    const tag = document.createElement("small");
+    tag.textContent = code;
+    label.append(box, languages[code], tag);
+    ui["language-options"].append(label);
+    return {box, label, terms};
+  });
+  function filter() {
+    const query = normalize(ui["filter-search"].value.trim());
+    for (const {label, terms} of checks) label.hidden = !terms.some(term => term.startsWith(query));
+    ui["filter-empty"].hidden = checks.some(({label}) => !label.hidden);
+  }
+  ui["filter-search"].addEventListener("input", filter);
+  ui["clear-filter"].addEventListener("click", () => {
+    languageFilter.clear();
+    for (const {box} of checks) box.checked = false;
+    ui["filter-search"].value = "";
+    filter();
+    updateLanguageLabel();
+    optionsChanged();
+  });
 }
 
 function setupLanguages() {
@@ -307,6 +369,7 @@ function setupLanguages() {
     const terms = [code, label, ...aliases].map(normalize);
     return {code, row, terms: [...terms, ...terms.flatMap(term => term.split(/[\s(_,\-]+/))]};
   });
+  setupLanguageFilter(options.slice(1), normalize);
   let active;
   function activate(row, scroll = true) {
     active?.classList.remove("active");
@@ -435,13 +498,22 @@ function showProgress(instance, { file, loaded, total, percent }) {
   ui["download-message"].textContent = `Loading speech model · ${size}`;
 }
 
-function sessionFor(language) {
-  if (speech && language === speechLanguage) return speech;
+function sessionFor(code) {
+  if (speech && code === speechLanguage) return speech;
   speech?.dispose();
-  speechLanguage = language;
+  speechLanguage = code;
+  const language = code === "auto" && languageFilter.size ? [...languageFilter] : code;
   const vocabulary = ui.vocabulary.value.split(/[,\n]/);
-  const instance = new Speech({language, vocabulary, ...modelOptions});
+  const instance = new Speech({language, vocabulary, ...recognitionOptions(), ...modelOptions});
   instance.on("progress", progress => showProgress(instance, progress));
+  instance.on("transcribing", ({percent, position, duration}) => {
+    if (mode !== "file" && mode !== "stopping") return;
+    const phase = mode === "file" ? "Transcribing" : "Second pass";
+    ui.transcribing.hidden = false;
+    ui["transcribing-bar"].value = percent;
+    ui["transcribing-message"].textContent =
+      `${phase} · ${Math.floor(percent)}% · ${timeLabel(position)} / ${timeLabel(duration)}`;
+  });
   instance.on("detecting", ({ language, confidence }) => {
     showPhase("Still detecting the language. Keep speaking…");
     ui["transcript-state"].textContent = "Possible match · " + languageLabel(language, confidence);
@@ -463,9 +535,11 @@ function sessionFor(language) {
     speaking = true;
     if (mode === "recording") setSignal("Speech detected");
   });
-  instance.on("speechend", () => {
+  instance.on("speechend", ({confidence}) => {
     speaking = false;
-    if (mode === "recording") setSignal("Listening");
+    if (mode === "recording") {
+      setSignal(Number.isFinite(confidence) ? `End of turn · ${Math.round(confidence * 100)}%` : "Listening");
+    }
   });
   instance.on("partial", ({ text, words }) => {
     if (mode === "recording" || mode === "stopping" || mode === "file") {
@@ -598,6 +672,36 @@ async function getSample() {
   return sampleFile;
 }
 
+async function detectLanguage(file) {
+  if (mode !== "idle") return;
+  clearError();
+  setMode("detecting");
+  const result = ui["language-result"];
+  result.hidden = false;
+  result.textContent = "Detecting language…";
+  result.scrollIntoView({block:"nearest"});
+  try {
+    const detection = await Speech.detectLanguage(file, {
+      ...modelOptions,
+      languageMode: ui["language-mode"].value,
+      language: languageFilter.size ? [...languageFilter] : undefined
+    });
+    if (detection) {
+      const others = detection.candidates.filter(item => item.language !== detection.language);
+      result.textContent = [detection, ...others.slice(0, 2)]
+        .map(item => languageLabel(item.language, item.confidence)).join(" / ");
+    } else {
+      result.textContent = "No speech was detected.";
+    }
+  } catch (error) {
+    result.hidden = true;
+    showError(error);
+  } finally {
+    setMode("idle");
+    void updateModels();
+  }
+}
+
 async function transcribeFile(file) {
   if (mode !== "idle") return;
   clearError();
@@ -683,6 +787,12 @@ function downloadCaptions(format) {
 }
 
 ui.record.addEventListener("click", record);
+ui["detect-language"].addEventListener("click", () => ui["detect-file"].click());
+ui["detect-file"].addEventListener("change", () => {
+  const [file] = ui["detect-file"].files;
+  ui["detect-file"].value = "";
+  if (file) void detectLanguage(file);
+});
 ui["open-file"].addEventListener("click", () => ui["audio-file"].click());
 ui["audio-file"].addEventListener("change", () => {
   const [file] = ui["audio-file"].files;
@@ -715,9 +825,18 @@ ui["threshold-presets"].addEventListener("click", event => {
   ui.threshold.focus({preventScroll:true});
 });
 ui["second-pass"].addEventListener("change", saveSettings);
-ui.vocabulary.addEventListener("input", () => {
+function optionsChanged() {
   resetSpeech();
+  ui["benchmark-result"].hidden = true;
+  ui["language-result"].hidden = true;
   saveSettings();
+}
+ui.vocabulary.addEventListener("input", optionsChanged);
+ui["speech-options"].addEventListener("input", event => {
+  if (event.target !== ui["filter-search"]) optionsChanged();
+});
+ui["vocabulary-weight"].addEventListener("change", event => {
+  event.target.value = recognitionOptions().vocabularyWeight;
 });
 ui.timestamps.addEventListener("change", () => {
   saveSettings();
@@ -777,6 +896,18 @@ try {
   browserLanguage = sdk.languageForLocale(navigator.language);
   const settings = readSettings();
   if (typeof settings.vocabulary === "string") ui.vocabulary.value = settings.vocabulary;
+  if (typeof settings.context === "string") ui.context.value = settings.context;
+  if (Number.isFinite(settings.vocabularyWeight) && settings.vocabularyWeight > 0) {
+    ui["vocabulary-weight"].value = settings.vocabularyWeight;
+  }
+  ui.quality.value = ["fast", "high"].includes(settings.quality) ? settings.quality : "balanced";
+  ui["language-mode"].value = settings.languageMode === "accurate" ? "accurate" : "fast";
+  ui["low-cpu"].checked = settings.lowCpu === true;
+  if (Array.isArray(settings.languageFilter)) {
+    for (const code of settings.languageFilter) {
+      if (typeof code === "string" && Object.hasOwn(languages, code)) languageFilter.add(code);
+    }
+  }
   ui.timestamps.checked = settings.timestamps === true;
   ui["second-pass"].checked = settings.secondPass !== false;
   const { threshold, language } = settings;

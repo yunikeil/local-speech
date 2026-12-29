@@ -78,6 +78,20 @@ test('reject invalid options before downloading anything', () => {
     assert.throws(() => new Speech({languageThreshold}), {code:'OPTIONS'});
 });
 
+test('validate detection, context and quality options before accessing audio', async () => {
+  for (const language of [[], ['auto'], ['ru', 'unknown'], [null], 1, {}, null])
+    assert.throws(() => new Speech({language}), {code:'LANGUAGE'});
+  await assert.rejects(Speech.detectLanguage(new Blob(), {language:'ru'}), {code:'LANGUAGE'});
+  for (const options of [{context:12}, {context:'bad\0text'}, {languageMode:'slow'}, {quality:'ultra'}, {lowCpu:0}])
+    assert.throws(() => new Speech(options), {code:'OPTIONS'});
+  for (const vocabularyWeight of [0, -1, 1e-60, 1e50, NaN, Infinity, '1.5', null])
+    assert.throws(() => new Speech({vocabularyWeight}), {code:'OPTIONS'});
+  const speech = new Speech({language:['ru','en','ru'], quality:'high', languageMode:'accurate',
+    vocabularyWeight:1.75, lowCpu:true, context:'Meeting'});
+  assert.equal(speech.state, 'idle');
+  speech.dispose();
+});
+
 test('invalid live threshold rejects before capture or model preparation', async () => {
   const s = new Speech({languageThreshold:0.51});
   await assert.rejects(s.start(undefined, {languageThreshold:1.1}), {code:'OPTIONS'});

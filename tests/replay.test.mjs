@@ -43,6 +43,7 @@ test('long replay preserves all samples in order with encrypted disk blocks and 
   const input = Float32Array.from({length: 8 * block + 123}, (_, i) => (i % 997) / 997);
   for (let i = 0; i < input.length; i += 3671) await replay.append(input.subarray(i, i + 3671));
   assert.equal(records.size, 8);
+  assert.equal(replay.samples, input.length);
   assert.notDeepEqual(records.get(0).subarray(0, 64), new Uint8Array(input.buffer, 0, 64));
   let i = 0;
   for await (const samples of replay.chunks()) {
@@ -52,6 +53,7 @@ test('long replay preserves all samples in order with encrypted disk blocks and 
   }
   assert.equal(i, input.length);
   await replay.clear();
+  assert.equal(replay.samples, 0);
   await replay.clear();
   assert.equal(handle.close.mock.callCount(), 1);
   assert.equal(root.removeEntry.mock.calls[0].arguments[0], 'local-speech-replay-' + id);

@@ -1,5 +1,5 @@
 import workerSource from './worker.ts?inline';
-import { capture, decodeAudio } from './audio.js';
+import { capture, decodeChunks } from './audio.js';
 import { resolveLanguage } from './catalog.js';
 import { modelDirectory } from './models.js';
 import { DEFAULT_LANGUAGE_THRESHOLD } from './language.js';
@@ -7,13 +7,19 @@ import { removeReplay } from './replay.js';
 import { Events } from './events.js';
 import { toSRT, toVTT } from './subtitles.js';
 import { SpeechError } from './types.js';
-import type { ErrorCode, Segment, SpeechOptions, SpeechState, Transcript } from './types.js';
+import type { DetectLanguageOptions, ErrorCode, LanguageDetection, Segment, SpeechOptions, SpeechState, Transcript } from './types.js';
 import type { Request, EngineOptions } from './engine.js';
 
 function validateThreshold(value = DEFAULT_LANGUAGE_THRESHOLD): number {
   if (!Number.isFinite(value) || value < 0 || value > 1)
     throw new SpeechError('OPTIONS', 'languageThreshold must be between 0 and 1');
   return value;
+}
+
+function languageCode(value: string): string {
+  const code = typeof value === 'string' && resolveLanguage(value);
+  if (!code) throw new SpeechError('LANGUAGE', 'Unsupported language: ' + String(value));
+  return code;
 }
 
 function vocabularyText(words: readonly string[] = []): string {
@@ -59,9 +65,21 @@ export class Speech extends Events {
 
   constructor(options: SpeechOptions = {}) {
     super();
-    const code = options.language ?? 'auto';
-    const language = code === 'auto' ? code : resolveLanguage(code);
-    if (!language) throw new SpeechError('LANGUAGE', 'Unsupported language: ' + code);
+    const {language: choice = 'auto', languageMode = 'fast', quality = 'balanced',
+      context = '', vocabularyWeight = 1.5, lowCpu = false} = options;
+    const candidates = Array.isArray(choice) ? [...new Set(Array.from(choice, languageCode))] : undefined;
+    if (candidates?.length === 0) throw new SpeechError('LANGUAGE', 'Choose at least one language');
+    const language = typeof choice === 'string' && choice !== 'auto' ? languageCode(choice) : 'auto';
+    if (!candidates && typeof choice !== 'string') throw new SpeechError('LANGUAGE', 'Expected a language or list');
+    if (languageMode !== 'fast' && languageMode !== 'accurate')
+      throw new SpeechError('OPTIONS', 'languageMode must be fast or accurate');
+    if (quality !== 'fast' && quality !== 'balanced' && quality !== 'high')
+      throw new SpeechError('OPTIONS', 'quality must be fast, balanced or high');
+    if (typeof context !== 'string' || context.includes('\0'))
+      throw new SpeechError('OPTIONS', 'context must be a string without null characters');
+    if (!Number.isFinite(vocabularyWeight) || !Number.isFinite(Math.fround(vocabularyWeight)) || Math.fround(vocabularyWeight) <= 0)
+      throw new SpeechError('OPTIONS', 'vocabularyWeight must be a positive finite number');
+    if (typeof lowCpu !== 'boolean') throw new SpeechError('OPTIONS', 'lowCpu must be a boolean');
     const threads = options.threads === undefined || options.threads === 'auto'
       ? Math.min(4, globalThis.navigator?.hardwareConcurrency || 1) : options.threads;
     if (!Number.isInteger(threads) || threads < 1 || threads > 16)
@@ -75,6 +93,8 @@ export class Speech extends Events {
     this.languageThreshold = validateThreshold(options.languageThreshold);
     this.options = {
       language, threads, modelBaseUrl, vocabulary: vocabularyText(options.vocabulary),
+      candidates, accurate: languageMode === 'accurate', beam: {fast:1, balanced:4, high:8}[quality],
+      context: context.trim(), vocabularyWeight, lowCpu,
       cache: options.cache ?? true, paragraphs: options.paragraphs ?? true
     };
   }
@@ -85,6 +105,15 @@ export class Speech extends Events {
   static async transcribe(file: Blob, options?: SpeechOptions) {
     const speech = new Speech(options);
     try { return await speech.transcribe(file); }
+    finally { speech.dispose(); }
+  }
+
+  /** Identify speech using just the VAD and TinyLID. Silence returns null. */
+  static async detectLanguage(file: Blob, options: DetectLanguageOptions = {}): Promise<LanguageDetection | null> {
+    if (typeof options.language === 'string' && options.language !== 'auto')
+      throw new SpeechError('LANGUAGE', 'Use an array of candidates for language detection');
+    const speech = new Speech({...options, paragraphs:false});
+    try { return await speech.processFile<LanguageDetection | null>(file, true); }
     finally { speech.dispose(); }
   }
 
@@ -123,7 +152,7 @@ export class Speech extends Events {
     return new Promise((resolve, reject) => {
       const id = ++this.sequence;
       this.pending.set(id, {resolve: value => resolve(value as T), reject});
-      this.worker!.postMessage({...request, id}, 'pcm' in request ? [request.pcm.buffer] : []);
+      this.worker!.postMessage({...request, id}, request.op === 'file' ? [request.port] : []);
     });
   }
 
@@ -232,20 +261,43 @@ export class Speech extends Events {
   }
 
   async transcribe(file: Blob): Promise<Transcript> {
+    return transcript(await this.processFile<Segment>(file, false));
+  }
+
+  private async processFile<T>(file: Blob, detectOnly: boolean): Promise<T> {
     const session = this.begin('transcribing');
+    const chunks = decodeChunks(file, session.signal);
+    const {port1, port2} = new MessageChannel();
     try {
-      const pcm = await decodeAudio(file, session.signal);
+      const first = await chunks.next();
+      if (first.done) throw new SpeechError('DECODE', 'No audio samples');
       await this.prepare();
       session.signal.throwIfAborted();
-      const result = await this.rpc<Segment>({op:'file', pcm});
+      // Transfer one buffer at a time. The worker asks for more only after consuming it.
+      const send = (pcm: Float32Array) => port1.postMessage(pcm, [pcm.buffer]);
+      port1.onmessage = async () => {
+        try {
+          const next = await chunks.next();
+          if (next.done) port1.postMessage(null);
+          else send(next.value.pcm);
+        } catch (reason) {
+          if (this.active === session) this.reset(wrap(reason, 'DECODE'));
+        }
+      };
+      send(first.value.pcm);
+      const result = await this.rpc<T>({op:'file', port:port2, total:first.value.total, detectOnly});
       session.signal.throwIfAborted();
       this.active = undefined;
       this.status = 'ready';
-      return transcript(result);
+      return result;
     } catch (reason) {
       const error = wrap(reason, 'DECODE');
       if (this.active === session) this.reset(error);
       throw error;
+    } finally {
+      port1.close();
+      port2.close();
+      await chunks.return(undefined);
     }
   }
 

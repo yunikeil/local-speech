@@ -44,6 +44,10 @@ export class ReplayBuffer {
 
   constructor(id: string) { this.id = id; }
 
+  get samples(): number {
+    return this.blocks.length ? (this.stored + this.blocks.length - 1) * SAMPLES + this.filled : 0;
+  }
+
   private async open() {
     try {
       const root = await navigator.storage.getDirectory();

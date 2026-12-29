@@ -70,6 +70,47 @@
       <textarea id="vocabulary" rows="1" placeholder="Use commas or new lines" disabled
         autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto"></textarea>
     </label>
+    <div class="tools">
+      <details id="more-options">
+        <summary>More options</summary>
+        <fieldset id="speech-options" disabled>
+          <label>Quality
+            <select id="quality">
+              <option value="fast">Fast</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label><input id="low-cpu" type="checkbox">Low CPU while recording</label>
+          <label>Vocabulary weight
+            <input id="vocabulary-weight" type="number" step="any" value="1.5" inputmode="decimal">
+          </label>
+          <label class="vocabulary">Context
+            <textarea id="context" rows="1" placeholder="What is the recording about?" autocomplete="off"
+              spellcheck="false" dir="auto"></textarea>
+          </label>
+          <label>Language detection
+            <select id="language-mode">
+              <option value="fast">Fast</option>
+              <option value="accurate">Accurate</option>
+            </select>
+          </label>
+          <details id="language-filter">
+            <summary>Limit detection <span id="language-limit">All languages</span></summary>
+            <div class="filter-tools">
+              <input id="filter-search" type="search" placeholder="Name or code" aria-label="Filter languages" autocomplete="off">
+              <button id="clear-filter" type="button">Clear</button>
+            </div>
+            <div id="language-options" role="group" aria-label="Languages for automatic detection"></div>
+            <p id="filter-empty" hidden>No matches</p>
+          </details>
+          <p>These detection settings apply to Auto-detect and Detect language.</p>
+        </fieldset>
+      </details>
+      <button id="detect-language" title="Identify the language of an audio file without transcribing it" disabled>Detect language</button>
+      <input id="detect-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm,.opus" hidden>
+      <p id="language-result" role="status" hidden></p>
+    </div>
     <div id="picker" popover role="dialog" aria-label="Recognition language">
       <div class="panel-top">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -87,6 +128,10 @@
     <div id="download" hidden>
       <progress id="download-bar" aria-label="Model download"></progress>
       <p id="download-message"></p>
+    </div>
+    <div id="transcribing" hidden>
+      <progress id="transcribing-bar" aria-label="Transcription progress" max="100"></progress>
+      <p id="transcribing-message"></p>
     </div>
     <p id="error" role="alert" hidden></p>
     <p id="warning" role="status" hidden></p>

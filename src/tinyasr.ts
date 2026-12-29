@@ -2,7 +2,7 @@ import single from '../wasm/tinyasr.wasm';
 import multi from '../wasm/tinyasr-mt.wasm';
 import { initialize } from '../wasm/threads.js';
 import { catalog, resolveLanguage } from './catalog.js';
-import { chooseLanguage, DEFAULT_LANGUAGE_THRESHOLD, nextCheck, type Prediction } from './language.js';
+import { chooseLanguage, DEFAULT_LANGUAGE_THRESHOLD, detectorCode, nextCheck, type Prediction } from './language.js';
 import type { Engine, EngineOptions, Publish } from './engine.js';
 import { ModelLoader, inflate, supportFiles } from './models.js';
 import { ReplayBuffer } from './replay.js';
@@ -17,7 +17,6 @@ const RATE = 16_000;
 const unpack = (encoded: string) => inflate(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const candidates = encoder.encode(Object.keys(catalog).join(',') + '\0');
 
 // A single WASM instance owns the VAD, detector, and at most one loaded ASR pack.
 export class TinyASR implements Engine {
@@ -30,6 +29,7 @@ export class TinyASR implements Engine {
   private replay?: ReplayBuffer;
   private lid = 0;
   private codes: (string | undefined)[] = [];
+  private candidates!: Uint8Array<ArrayBuffer>;
   private model = 0;
   private pack = '';
   private session = 0;
@@ -116,16 +116,21 @@ export class TinyASR implements Engine {
       if (!this.lid || this.bytes(this.vad, (v, n) => this.x.tinylid_set_vad(this.lid, v, n)) !== 0)
         throw new SpeechError('MODEL', 'Could not load TinyLID or Silero VAD');
       this.configure(this.lid, this.x.tinylid_set_parallel_for);
-      this.codes = Array.from({length: this.x.tinylid_num_languages(this.lid)}, (_, i) =>
-        resolveLanguage(this.string(this.x.tinylid_language(this.lid, i))));
+      const allowed = this.options.candidates;
+      const codes = [...new Set((allowed ?? Object.keys(catalog)).map(detectorCode))];
+      this.candidates = encoder.encode(codes.join(',') + '\0');
+      this.codes = Array.from({length: this.x.tinylid_num_languages(this.lid)}, (_, i) => {
+        const code = this.string(this.x.tinylid_language(this.lid, i));
+        return allowed ? allowed.find(c => detectorCode(c) === code) : resolveLanguage(code);
+      });
     } else await this.load(language, undefined, model);
     return this.threads;
   }
 
-  private async load(language: string, confidence?: number, prepared?: ArrayBuffer) {
+  private async load(language: string, confidence?: number, prepared?: ArrayBuffer, candidates?: Prediction[]) {
     // Report the detector's decision even while its ASR pack is still downloading.
     this.confidence = confidence;
-    if (this.lid) this.publish('language', {language, confidence});
+    if (this.lid) this.publish('language', {language, confidence, candidates});
     const [file] = catalog[language];
     if (this.pack !== file) {
       const data = new Uint8Array(prepared ?? await this.models.read(file));
@@ -152,8 +157,8 @@ export class TinyASR implements Engine {
       if (length < 0 || length > n) throw new SpeechError('LANGUAGE', 'Speech detection failed');
       if (!length) return [];
       return this.alloc(this.codes.length * 4, out => {
-        const rc = this.x.tinylid_predict_parallel(this.lid, speech, length, RATE, 0, out);
-        if (rc || this.bytes(candidates, list => this.x.tinylid_restrict(this.lid, out, list, out)))
+        const rc = this.x.tinylid_predict_parallel(this.lid, speech, length, RATE, +this.options.accurate, out);
+        if (rc || this.bytes(this.candidates, list => this.x.tinylid_restrict(this.lid, out, list, out)))
           throw new SpeechError('LANGUAGE', 'Language detection failed');
         const scores = new Float32Array(this.memory.buffer, out, this.codes.length);
         const ranked: Prediction[] = [];
@@ -184,32 +189,34 @@ export class TinyASR implements Engine {
 
   private open(live: boolean, notify = true) {
     if (notify && !this.lid) this.publish('language', {language: this.language});
-    const create = (context: number) => {
+    const {vocabulary, context, vocabularyWeight, beam, lowCpu} = this.options;
+    const create = (terms: number, background: number) => {
       const handle = this.bytes(encoder.encode(this.language + '\0'), lang => this.checked((err, n) =>
-        live ? this.x.tinyasr_session_new(this.model, lang, this.x.tinyasr_clock(), 1, 0, err, n)
-             : this.x.tinyasr_file_new(this.model, lang, 4, err, n)));
-      if (context) {
-        // Use the highest-priority text slot and TinyASR's default score.
+        live ? this.x.tinyasr_session_new(this.model, lang, this.x.tinyasr_clock(), beam, +lowCpu, err, n)
+             : this.x.tinyasr_file_new(this.model, lang, beam, err, n)));
+      if (terms || background) {
+        // Explicit terms take priority over background text.
         const setContext = live ? this.x.tinyasr_session_set_context : this.x.tinyasr_file_set_context;
-        setContext(handle, context, 0, 0, 0);
+        setContext(handle, terms, background, 0, vocabularyWeight);
       }
       return handle;
     };
-    const {vocabulary} = this.options;
-    return vocabulary ? this.bytes(encoder.encode(vocabulary + '\0'), create) : create(0);
+    const withText = (text: string, use: (ptr: number) => number) =>
+      text ? this.bytes(encoder.encode(text + '\0'), use) : use(0);
+    return withText(vocabulary, terms => withText(context, background => create(terms, background)));
   }
 
-  private end(at: number) {
+  private end(at: number, confidence?: number) {
     if (!this.speaking) return;
     this.speaking = false;
     this.lastSpeechEnd = at;
-    this.publish('speechend', {at});
+    this.publish('speechend', confidence === undefined ? {at} : {at, confidence});
   }
 
   private events(data: NativeEvent[], live = true) {
     for (const event of data) {
       if (event.type === 'eou') {
-        if (event.p > 0.5) this.end(event.at + this.offset);
+        if (event.p > 0.5) this.end(event.at + this.offset, event.p);
         continue;
       }
       const words = event.type === 'partial' ? [...event.open, ...event.tail] : event.words;
@@ -270,13 +277,13 @@ export class TinyASR implements Engine {
     const next = finishing ? undefined : nextCheck(this.filled / RATE, best, this.languageThreshold);
     if (next !== undefined) {
       this.checkAt = next * RATE;
-      this.publish('detecting', {...best, nextCheckSeconds: next});
+      this.publish('detecting', {...best, candidates:this.pending, nextCheckSeconds: next});
       return;
     }
     const early = !finishing && this.filled < this.prefix.length;
     const {language, confidence} = chooseLanguage(this.pending, navigator.language, early ? this.languageThreshold : 0);
+    await this.load(language, confidence, undefined, this.pending);
     this.pending = [];
-    await this.load(language, confidence);
     this.session = this.open(true);
     // Replay once, after choosing. No provisional text or downloads for rejected guesses.
     for (let i = 0; i < initial.length; i += 640) this.feed(initial.subarray(i, i + 640));
@@ -316,7 +323,7 @@ export class TinyASR implements Engine {
       if (!this.replay || this.language === 'auto') return live;
       this.publish('refining', live);
       try {
-        const refined = await this.decode(this.replay.chunks(), false);
+        const refined = await this.decode(this.replay.chunks(), false, this.replay.samples);
         if (refined.words.length || !live.words.length) return refined;
       } catch { /* A failed optional pass must not discard the live transcript. */ }
       this.publish('warning', {feature:'secondPass', message:'Could not refine the recording. Keeping live text.'});
@@ -335,28 +342,62 @@ export class TinyASR implements Engine {
     return this.segment(this.words);
   }
 
-  async file(audio: Float32Array) {
+  async file(chunks: AsyncIterableIterator<Float32Array>, total: number, detectOnly: boolean) {
     this.words = [];
     this.offset = 0;
+    const duration = total / RATE;
+    if (!detectOnly) this.publish('transcribing', {position:0, duration, percent:0});
+    const prefix: Float32Array[] = [];
     if (this.lid) {
       this.language = 'auto';
       this.confidence = undefined;
-      let predictions: Prediction[] = [];
-      for (let i = 0; i < audio.length && !predictions.length; i += RATE * 59)
-        predictions = this.detect(audio.subarray(i, i + RATE * 60));
-      if (!predictions.length) return this.segment([]);
-      const {language, confidence} = chooseLanguage(predictions, navigator.language);
-      await this.load(language, confidence);
+      // Search bounded windows for speech. Retain the last block across silent
+      // windows so that a word straddling a boundary is still recognized.
+      let read = 0;
+      for (;;) {
+        let length = prefix[0]?.length ?? 0;
+        while (length < 30 * RATE && read < total) {
+          const next = await chunks.next();
+          if (next.done) throw new SpeechError('DECODE', 'Incomplete audio file');
+          prefix.push(next.value);
+          length += next.value.length;
+          read += next.value.length;
+        }
+        const audio = new Float32Array(length);
+        let at = 0;
+        for (const block of prefix) { audio.set(block, at); at += block.length; }
+        const candidates = this.detect(audio);
+        if (candidates.length) {
+          const best = chooseLanguage(candidates, navigator.language);
+          if (detectOnly) return {...best, candidates};
+          await this.load(best.language, best.confidence, undefined, candidates);
+          break;
+        }
+        if (read >= total) {
+          if (detectOnly) return null;
+          this.publish('transcribing', {position:duration, duration, percent:100});
+          return this.segment([]);
+        }
+        prefix.splice(0, prefix.length - 1);
+        this.offset = (read - prefix[0].length) / RATE;
+        if (!detectOnly) this.publish('transcribing', {position:this.offset, duration, percent:this.offset / duration * 100});
+      }
     }
-    function* chunks() {
-      for (let i = 0; i < audio.length; i += 80000) yield audio.subarray(i, i + 80000);
+    async function* all() {
+      yield* prefix;
+      prefix.length = 0;
+      yield* chunks;
     }
-    return this.decode(chunks(), true);
+    return this.decode(all(), true, total);
   }
 
-  private async decode(chunks: Iterable<Float32Array> | AsyncIterable<Float32Array>, emitResults: boolean) {
-    // The full recording includes the original silence, so timestamps start at zero again.
-    this.offset = 0;
+  private async decode(chunks: AsyncIterable<Float32Array>, emitResults: boolean, total: number) {
+    // Replay includes the original silence, including any skipped by live detection.
+    const duration = total / RATE;
+    if (!emitResults) {
+      this.offset = 0;
+      this.publish('transcribing', {position:0, duration, percent:0});
+    }
     this.words = [];
     const f = this.open(false, emitResults);
     const drain = () => {
@@ -366,13 +407,20 @@ export class TinyASR implements Engine {
         else for (const word of words) this.words.push(word);
       }
     };
+    let position = this.offset;
     try {
       for await (const chunk of chunks) {
         this.pcm(chunk, (p, n) => this.x.tinyasr_file_push(f, p, n));
         drain();
+        const decoded = this.offset + this.x.tinyasr_file_position(f);
+        if (decoded > position && decoded < duration) {
+          position = decoded;
+          this.publish('transcribing', {position, duration, percent:position / duration * 100});
+        }
       }
       this.x.tinyasr_file_finish(f);
       drain();
+      this.publish('transcribing', {position:duration, duration, percent:100});
       return this.segment(this.words);
     } finally { this.x.tinyasr_file_free(f); }
   }
