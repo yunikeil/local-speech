@@ -46,6 +46,8 @@ Use `await speech.start(stream)` for an existing `MediaStream`. `await speech.st
 
 ## Local demo
 
+<img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Offline recording with a live waveform and timestamped captions">
+
 Run these commands from the repository root with Node.js 24.
 
 ```sh
@@ -55,8 +57,6 @@ npm run demo
 ```
 
 Open [the demo](http://127.0.0.1:4173/examples/) and click **Try sample** to test without a microphone.
-
-<img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="360" alt="Offline microphone demo showing live captions and timestamps">
 
 ## License
 
