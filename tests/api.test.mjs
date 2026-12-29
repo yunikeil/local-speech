@@ -1,13 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Speech, SpeechError, languages, languageForLocale, deleteCachedModels } from '../dist/index.js';
+import { Speech, SpeechError, languages, languageForLocale, models } from '../dist/index.js';
 import { catalog } from '../src/catalog.ts';
 import manifest from '../src/manifest.json' with {type:'json'};
 
-test('model deletion rejects unknown files and unsupported storage', async () => {
-  for (const file of ['../silero_vad.onnx.gz', 'constructor', '', 'other.bin', null])
-    await assert.rejects(deleteCachedModels(undefined, file), {code:'OPTIONS'});
-  await assert.rejects(deleteCachedModels(), {code:'UNSUPPORTED'});
+test('model list is local, unique and covers every language and support file', () => {
+  const all = models.list();
+  assert.equal(new Set(all.map(m => m.id)).size, all.length);
+  assert.equal(new Set(all.map(m => m.file)).size, all.length);
+  assert.deepEqual(all.filter(m => !m.languages.length).map(m => m.id), ['silero-vad','tinylid','tinypar']);
+  assert.deepEqual(all.flatMap(m => m.languages).sort(), Object.keys(languages).sort());
+  for (const model of all) {
+    assert.equal(model.size, manifest[model.file].size);
+    for (const code of model.languages) assert.equal(model.file, catalog[code][0]);
+  }
+  all[0].languages.push('bad');
+  assert.deepEqual(models.list()[0].languages, []);
+});
+
+test('model requests validate the full selection before accessing storage', async () => {
+  for (const name of ['../silero_vad.onnx.gz', 'constructor', '', 'other.bin', null, undefined]) {
+    await assert.rejects(models.remove(name), {code:'OPTIONS'});
+    await assert.rejects(models.download(['ru',name]), {code:'OPTIONS'});
+    await assert.rejects(models.downloadSize(name), {code:'OPTIONS'});
+    await assert.rejects(models.has(name), {code:'OPTIONS'});
+  }
+  await assert.rejects(models.download('en', {modelBaseUrl:'file:///models'}), {code:'OPTIONS'});
+  await assert.rejects(models.clear(), {code:'UNSUPPORTED'});
+  await assert.rejects(models.download('tinylid'), {code:'UNSUPPORTED'});
+});
+
+test('model downloads can be cancelled before opening the cache', async () => {
+  const signal = AbortSignal.abort();
+  await assert.rejects(models.download(['en','ru'], {signal}), {name:'AbortError'});
 });
 
 test('browser locale keeps supported regions and scripts and never guesses an unsupported language', () => {

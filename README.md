@@ -27,7 +27,7 @@ npm run demo
 
 Open [localhost](http://127.0.0.1:4173/examples/) and click **Try sample**. Once the English transcript appears, disconnect the network and try the sample or record English speech again.
 
-On page load, the demo prepares Silero VAD, TinyLID, TinyPar and the speech pack for the browser's language. It never requests microphone access until you click **Record**. For Russian, English or Ukrainian the first download totals 38.1 MiB. Other languages have different pack sizes.
+On page load, the demo uses `models.download()` to cache Silero VAD, TinyLID, TinyPar and the speech pack for the browser's language when supported. The first recognition starts the worker and WASM. Only **Record** requests microphone access. For Russian, English or Ukrainian the first download totals 38.1 MiB. Other languages have different pack sizes.
 
 **Browser language** starts checked when the browser locale is supported. This locks the language picker and skips speech language detection. Clear the checkbox to switch to **Auto-detect** (TinyLID) and unlock manual selection. Unsupported browser locales start in automatic mode. The English sample and benchmark leave your selection unchanged.
 
@@ -164,9 +164,38 @@ When the top two scores differ by at most five percentage points and the second 
 
 Select a language explicitly for faster initial captions, predictable offline use or very short phrases. No mid-session language switching is attempted.
 
-Use `await listCachedModels(modelBaseUrl)` from `local-speech` to inspect the current revision in Cache Storage. Pass the same model directory as the recognizer or omit it for the default. Each entry contains `{ file, size, languages }`, with compressed bytes and the language codes that use that file. Detector files have no language codes. Listing reads cache keys without downloading or decompressing models. If the browser blocks storage, the promise rejects.
+## Model downloads
 
-Call `await deleteCachedModels(modelBaseUrl, file)` with a filename from the list to remove one model. Omit `file` to clear known models in that directory for the current revision. Dispose of active recognizers first to release their in-memory copies and stop pending downloads.
+`Speech` fetches missing files automatically. For offline use, download specific files ahead of time without starting WASM or opening the microphone.
+
+```ts
+import { models } from 'local-speech';
+
+const files = ['silero-vad', 'tinylid', 'tinypar', 'ru'];
+const bytes = await models.downloadSize(files);
+
+await models.download(files, {
+  onProgress: ({ percent }) => console.log(Math.round(percent))
+});
+```
+
+| Call | Result |
+| --- | --- |
+| `models.list()` | Available models, synchronously, with no network or cache access |
+| `await models.cached()` | Models in this browser’s cache |
+| `await models.has('ru')` | Whether the Russian speech pack is cached |
+| `await models.download('ru')` | Verify and cache just that pack |
+| `await models.downloadSize(['ru', 'en'])` | Compressed bytes missing from the cache, counting each pack once |
+| `await models.remove('ru')` | Delete the shared English, Russian and Ukrainian pack |
+| `await models.clear()` | Remove all SDK models for the current directory and revision |
+
+Both lists contain `{ id, file, size, languages }`. Pass a language code, pack ID (such as `en-ru-uk`) or listed filename. The three support models have empty language lists. For a fixed language, include `silero-vad` and that language. Add `tinypar` for paragraphs (enabled by default) and `tinylid` for auto-detection. Each possible offline language needs its speech pack.
+
+`download`, `downloadSize` and `remove` accept one name or an array. Batch downloads process unique files in order. Progress reports the current `file` and `cached` flag plus overall `loaded`, `total` and `percent`, counting cached files as complete. Pass an `AbortSignal` as `signal` to cancel. Completed files stay cached.
+
+For self-hosted models, pass the same `{ modelBaseUrl: '/models/' }` to `Speech` and as the last argument to each async model method. For example, `await models.cached({ modelBaseUrl: '/models/' })`. Explicit downloads require writable Cache Storage. If storage is unavailable, recognition can still load models directly. Deleting a cached file leaves existing in-memory recognizers running. Call `speech.dispose()` to release them.
+
+## Hosting and browser requirements
 
 Importing the library makes no requests. The default configuration retrieves model files from GitHub over HTTPS. The host can see the requested pack and ordinary network metadata. Audio and transcripts never go to that host. For deployments without third-party requests, copy the downloaded `models/` directory to your own origin and set `modelBaseUrl`. Serve the original `.gz` bytes as `application/octet-stream` without `Content-Encoding: gzip`. File integrity is checked against the pinned Git blob IDs. A browser can evict cached files. An offline page reload also requires your application to cache its own HTML and scripts.
 

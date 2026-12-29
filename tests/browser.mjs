@@ -40,6 +40,7 @@ try {
       await Promise.all(started);
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert.deepEqual(models(), startupFiles);
+      assert.equal(page.workers().length, 0, 'Background downloads must not start a recognizer');
       assert.equal(await page.locator('#browser-language').isVisible(), isolated);
       assert.equal(await page.locator('#browser-language').isChecked(), isolated);
       assert.equal(await page.locator('#language-label').innerText(), isolated ? 'Russian' : 'Auto-detect');
@@ -133,11 +134,11 @@ try {
       assert.deepEqual(models(), ['en-ru-uk.tzf.gz', ...detectors]);
       await context.unroute('**/models/**');
       const inventory = await page.evaluate(async () => {
-        const {listCachedModels} = await import('/dist/index.js');
-        return [await listCachedModels('/models'), await listCachedModels('/elsewhere/')];
+        const {models} = await import('/dist/index.js');
+        return [await models.cached({modelBaseUrl:'/models'}), await models.cached({modelBaseUrl:'/elsewhere/'})];
       });
       assert.deepEqual(inventory[0].find(m => m.file === 'en-ru-uk.tzf.gz'),
-        {file:'en-ru-uk.tzf.gz',size:33400935,languages:['en','ru','uk']});
+        {id:'en-ru-uk',file:'en-ru-uk.tzf.gz',size:33400935,languages:['en','ru','uk']});
       assert.deepEqual(inventory[1], []);
       console.log('Background preload, detection and deferred pack OK');
       if (isolated) {
@@ -415,14 +416,34 @@ try {
       assert(!await page.locator('#clear-models').isVisible());
       assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), settingsBeforeDelete);
       assert.deepEqual(await page.evaluate(async () => {
-        const {listCachedModels} = await import('/dist/index.js');
-        return Promise.all([listCachedModels('/models'), (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
+        const {models} = await import('/dist/index.js');
+        return Promise.all([models.cached({modelBaseUrl:'/models'}), (await caches.match('/elsewhere/tinylid.bin.gz')).text(),
           (await caches.match('/models/other.txt')).text()]);
       }), [[], 'other directory', 'unrelated']);
       const beforeReload = models().length;
       await reloadDemo();
       await page.locator('#model-list li').nth(startupFiles.length - 1).waitFor();
       assert.equal(models().length - beforeReload, startupFiles.length);
+      assert.equal(page.workers().length, 0);
+      const state = await page.evaluate(async () => {
+        const {models} = await import('/dist/index.js');
+        const options = {modelBaseUrl:'/models/'};
+        const batch = ['en','ru','uk','en-ru-uk','tinypar'];
+        const size = await models.downloadSize(batch, options);
+        const progress = [];
+        await models.download(batch, {...options, onProgress: p => progress.push(p)});
+        return {size, progress, ready: await models.has('ru', options),
+          remaining: await models.downloadSize(batch, options)};
+      });
+      assert.equal(state.size, isolated ? 0 : 33400935);
+      assert.equal(state.remaining, 0);
+      assert(state.ready);
+      assert.equal(state.progress.at(-1).percent, 100);
+      assert.equal(state.progress.at(-1).total, 33400935 + 714848);
+      assert.equal(state.progress.at(-1).cached, true);
+      assert(state.progress.every((p,i) => !i || p.percent >= state.progress[i-1].percent));
+      assert.equal(models().length - beforeReload, 4);
+      assert.equal(page.workers().length, 0);
       assert.equal(await page.locator('#threshold-label').innerText(), '76%');
       assert(await page.locator('#timestamps').isChecked());
       assert(!await page.locator('#second-pass').isChecked());
@@ -430,7 +451,30 @@ try {
       await page.waitForFunction(() => !document.querySelector('#sample').disabled);
       assert.match(await page.locator('#transcript-text').innerText(), /local speech/i);
       await page.locator('#model-list li').nth(3).waitFor();
+      assert.equal(models().length - beforeReload, 4, 'Recognition reuses the downloaded files');
       console.log('Single and bulk deletion preserve settings and normal startup downloads');
+      if (!isolated) {
+        const checks = await page.evaluate(async () => {
+          const {models} = await import('/dist/index.js');
+          const options = {modelBaseUrl:'/models/'};
+          const store = await caches.open((await caches.keys()).find(key => key.startsWith('local-speech-')));
+          await store.put('/models/tinypar.tpar.gz', new Response('broken'));
+          await models.download('tinypar', options);
+          const repaired = (await (await store.match('/models/tinypar.tpar.gz')).blob()).size;
+          await models.remove(['en','uk','tinypar'], options);
+          const shared = await models.has('ru', options);
+          const put = Cache.prototype.put;
+          try {
+            Cache.prototype.put = async () => { throw new DOMException('Cache full', 'QuotaExceededError'); };
+            const error = await models.download('tinypar', options).then(() => null, e => e.code);
+            return {repaired, shared, error, saved:await models.has('tinypar', options)};
+          } finally {
+            Cache.prototype.put = put;
+          }
+        });
+        assert.deepEqual(checks, {repaired:714848, shared:false, error:'MODEL', saved:false});
+        console.log('Corrupt cache recovery, shared removal and failed cache writes OK');
+      }
       assert.deepEqual(errors,[]);
     } finally { await page.close(); server.close(); }
   }

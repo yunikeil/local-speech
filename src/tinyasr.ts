@@ -4,7 +4,7 @@ import { initialize } from '../wasm/threads.js';
 import { catalog, resolveLanguage } from './catalog.js';
 import { chooseLanguage, DEFAULT_LANGUAGE_THRESHOLD, nextCheck, type Prediction } from './language.js';
 import type { Engine, EngineOptions, Publish } from './engine.js';
-import { Models, inflate } from './models.js';
+import { ModelLoader, inflate, supportFiles } from './models.js';
 import { ReplayBuffer } from './replay.js';
 import { SpeechError, type Segment, type Word } from './types.js';
 
@@ -21,7 +21,7 @@ const candidates = encoder.encode(Object.keys(catalog).join(',') + '\0');
 
 // A single WASM instance owns the VAD, detector, and at most one loaded ASR pack.
 export class TinyASR implements Engine {
-  private models: Models;
+  private models: ModelLoader;
   private x!: Awaited<ReturnType<typeof initialize>>['functions'];
   private memory!: WebAssembly.Memory;
   private threads = 1;
@@ -45,7 +45,7 @@ export class TinyASR implements Engine {
   private offset = 0;
 
   constructor(private options: EngineOptions, private publish: Publish) {
-    this.models = new Models(options.modelBaseUrl, options.cache, p => publish('progress', p));
+    this.models = new ModelLoader(options.modelBaseUrl, options.cache, p => publish('progress', p));
   }
 
   private string(p: number): string {
@@ -97,9 +97,9 @@ export class TinyASR implements Engine {
     const [runtime, vad, model, para] = await Promise.all([
       Promise.all([unpack(single), threaded ? unpack(multi) : undefined])
         .then(([wasm, mt]) => initialize(wasm, mt, this.options.threads)),
-      this.models.read('silero_vad.onnx.gz'),
-      this.models.read(language === 'auto' ? 'tinylid.bin.gz' : catalog[language][0]),
-      this.options.paragraphs ? this.models.read('tinypar.tpar.gz').catch(() => {
+      this.models.read(supportFiles['silero-vad']),
+      this.models.read(language === 'auto' ? supportFiles.tinylid : catalog[language][0]),
+      this.options.paragraphs ? this.models.read(supportFiles.tinypar).catch(() => {
         this.publish('warning', {feature:'paragraphs', message:'TinyPar unavailable. Using plain text.'});
         return undefined;
       }) : undefined,

@@ -1,17 +1,17 @@
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
 const settingsKey = "local-speech.demo.v1";
-const modelBaseUrl = ["127.0.0.1", "localhost"].includes(location.hostname)
-  ? new URL("../models/", import.meta.url).href
-  : undefined;
+const modelOptions = ["127.0.0.1", "localhost"].includes(location.hostname)
+  ? {modelBaseUrl: "../models/"}
+  : {};
+const preload = new AbortController();
 const sampleUrl = new URL("./sample.wav", import.meta.url);
 const samples = new Float32Array(112);
 const waveContext = ui.waveform.getContext("2d");
 let Speech;
 let languages;
-let listCachedModels;
-let deleteCachedModels;
+let models;
 let browserLanguage;
-const sessions = new Map();
+let speechLanguage;
 let speech;
 let mode = "starting";
 let volume = 0;
@@ -267,7 +267,6 @@ function selectLanguage(code, useBrowser = false) {
   if (mode === "idle") {
     saveSettings();
     ui["benchmark-result"].hidden = true;
-    if (code === "auto" || code === browserLanguage) preload(code);
   }
 }
 
@@ -349,18 +348,19 @@ function setupLanguages() {
   });
 }
 
-async function removeModels(file, name) {
+async function removeModels(id, name) {
   if (mode !== "idle") return;
-  const target = file ? name : "all downloaded models";
+  const target = id ? name : "all downloaded models";
   if (!confirm(`Delete ${target} from this browser?`)) return;
   setMode("deleting");
   clearError();
-  // Stop background downloads and release any in-memory copies before deleting.
-  for (const instance of sessions.values()) instance.dispose();
-  sessions.clear();
-  speech = undefined;
+  resetSpeech();
   try {
-    await deleteCachedModels(modelBaseUrl, file);
+    if (id) await models.remove(id, modelOptions);
+    else {
+      preload.abort();
+      await models.clear(modelOptions);
+    }
   } catch (error) {
     showError(error);
   } finally {
@@ -369,15 +369,11 @@ async function removeModels(file, name) {
   }
 }
 
-const modelNames = {
-  "silero_vad.onnx.gz": "Silero VAD",
-  "tinylid.bin.gz": "TinyLID",
-  "tinypar.tpar.gz": "TinyPar"
-};
+const modelNames = {"silero-vad": "Silero VAD", tinylid: "TinyLID", tinypar: "TinyPar"};
 
-function modelRow({file, size, languages: codes}) {
+function modelRow({id, file, size, languages: codes}) {
   const labels = codes.map(code => languages[code].split(" (")[0]);
-  const name = modelNames[file] || [...new Set(labels)].join(", ") || file;
+  const name = modelNames[id] || [...new Set(labels)].join(", ") || file;
   const row = ui["model-row"].content.firstElementChild.cloneNode(true);
   row.title = file;
   row.querySelector(".model-name").textContent = name;
@@ -386,7 +382,7 @@ function modelRow({file, size, languages: codes}) {
   remove.title = "Delete " + name;
   remove.setAttribute("aria-label", remove.title);
   remove.disabled = mode !== "idle";
-  remove.addEventListener("click", () => removeModels(file, name));
+  remove.addEventListener("click", () => removeModels(id, name));
   return row;
 }
 
@@ -397,14 +393,12 @@ async function updateModels() {
   const total = ui["model-total"];
   const message = ui["model-message"];
   try {
-    const models = await listCachedModels(modelBaseUrl);
+    const saved = await models.cached(modelOptions);
     if (check !== storageCheck) return;
-    // Show shared tools before language packs.
-    models.sort((a, b) => Number(a.languages.length > 0) - Number(b.languages.length > 0));
-    list.replaceChildren(...models.map(modelRow));
-    total.textContent = bytesLabel(models.reduce((n, m) => n + m.size, 0));
-    ui["clear-models"].hidden = !models.length;
-    message.hidden = models.length > 0;
+    list.replaceChildren(...saved.map(modelRow));
+    total.textContent = bytesLabel(saved.reduce((n, m) => n + m.size, 0));
+    ui["clear-models"].hidden = !saved.length;
+    message.hidden = saved.length > 0;
     message.textContent = "No models saved in this browser.";
   } catch {
     if (check !== storageCheck) return;
@@ -439,18 +433,10 @@ function showProgress(instance, { file, loaded, total, percent }) {
 }
 
 function sessionFor(language) {
-  if (sessions.has(language)) return sessions.get(language);
-  // Keep the browser model warm and at most one other recognizer.
-  if (language !== browserLanguage) {
-    for (const [code, previous] of sessions) {
-      if (code !== browserLanguage) {
-        previous.dispose();
-        sessions.delete(code);
-      }
-    }
-  }
-  const instance = new Speech({ language, modelBaseUrl, threads: "auto" });
-  sessions.set(language, instance);
+  if (speech && language === speechLanguage) return speech;
+  speech?.dispose();
+  speechLanguage = language;
+  const instance = new Speech({language, ...modelOptions});
   instance.on("progress", progress => showProgress(instance, progress));
   instance.on("detecting", ({ language, confidence }) => {
     showPhase("Still detecting the language. Keep speaking…");
@@ -500,21 +486,21 @@ function sessionFor(language) {
     ui.warning.hidden = false;
     ui.warning.textContent = message;
   });
-  // Awaited operations handle their own errors. A failed preload is retried on use.
+  // Awaited operations handle their own errors.
   instance.on("error", error => {
     if (speech === instance && mode === "recording") failOperation(error);
   });
   return instance;
 }
 
-function preload(language) {
-  const instance = sessionFor(language);
-  void instance.prepare().catch(() => {
-    if (sessions.get(language) === instance && instance.state === "idle") {
-      sessions.delete(language);
-      instance.dispose();
-    }
-  });
+async function preloadModel(id) {
+  try {
+    if (await models.has(id, modelOptions)) return;
+    await models.download(id, {...modelOptions, signal: preload.signal});
+    await updateModels();
+  } catch {
+    // Recognition retries missing files, even when persistent storage is blocked.
+  }
 }
 
 async function prepareSpeech(sample = false) {
@@ -535,9 +521,6 @@ function clearError() {
 }
 
 function resetSpeech() {
-  for (const [code, instance] of sessions) {
-    if (instance === speech) sessions.delete(code);
-  }
   speech?.dispose();
   speech = undefined;
   speaking = false;
@@ -764,7 +747,10 @@ if (location.hostname === "yunikeil.github.io") {
 window.addEventListener("online", updateConnection);
 window.addEventListener("offline", updateConnection);
 window.addEventListener("pagehide", event => {
-  if (!event.persisted) for (const instance of sessions.values()) instance.dispose();
+  if (!event.persisted) {
+    preload.abort();
+    speech?.dispose();
+  }
 });
 updateConnection();
 if ("ResizeObserver" in window) {
@@ -775,7 +761,7 @@ resizeWaveform();
 
 try {
   const sdk = await import("../dist/index.js");
-  ({ Speech, languages, listCachedModels, deleteCachedModels } = sdk);
+  ({ Speech, languages, models } = sdk);
   browserLanguage = sdk.languageForLocale(navigator.language);
   const settings = readSettings();
   ui.timestamps.checked = settings.timestamps === true;
@@ -796,8 +782,8 @@ try {
   void updateModels();
   window.addEventListener("focus", updateModels);
   setMode("idle");
-  if (browserLanguage) preload(browserLanguage);
-  preload("auto");
+  for (const id of Object.keys(modelNames)) void preloadModel(id);
+  if (browserLanguage) void preloadModel(browserLanguage);
 } catch (error) {
   showError(new Error(`Could not load the speech engine. Build Local Speech and serve the project over HTTP or HTTPS. ${error.message}`));
 }
