@@ -45,9 +45,44 @@ The [demo](examples/demo.js) uses the SDK’s default Hugging Face downloads, in
 
 ## Install
 
+### npm
+
 ```sh
 npm install @localruntime/speech
 ```
+
+### CDN
+
+Serve this HTML over HTTPS or localhost, then select an audio file to transcribe it.
+
+```html
+<input type="file" accept="audio/*" id="audio">
+<pre id="text"></pre>
+
+<script type="module">
+  import { Speech } from 'https://cdn.jsdelivr.net/npm/@localruntime/speech@0.1.0';
+
+  const input = document.querySelector('#audio');
+  const output = document.querySelector('#text');
+  input.onchange = async () => {
+    const [file] = input.files;
+    if (!file) return;
+    input.disabled = true;
+    output.textContent = 'Transcribing…';
+    try {
+      output.textContent = (await Speech.transcribe(file)).text;
+    } catch (error) {
+      output.textContent = error.message;
+    } finally {
+      input.disabled = false;
+    }
+  };
+</script>
+```
+
+To try the microphone, replace the import line in [Live captions](#live-captions) with the one above.
+
+### Local build
 
 To test a local build, run these commands in the repository root. `npm pack` runs the build automatically.
 
@@ -62,7 +97,7 @@ In your application, install the resulting archive. Adjust the path to match you
 npm install ../local-speech/localruntime-speech-0.1.0.tgz
 ```
 
-For plain HTML, copy `dist/index.js` into your site and import it directly. The ES module includes the worker, audio worklet and WebAssembly builds. Model files download separately. Importing the module makes no network requests.
+For plain HTML, copy `dist/index.js` into your site and import it directly. The ES module includes the worker, audio worklet and WebAssembly builds. Importing it does not download any models.
 
 ## Live captions
 
