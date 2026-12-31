@@ -2,6 +2,14 @@
 
 [Quick start](../README.md) · [Options](#options) · [Events](#events) · [Languages](#languages) · [Offline use](#offline-use) · [Hosting](#hosting) · [Plain HTML](#plain-html)
 
+## How it works
+
+The browser decodes a file or captures a microphone stream and passes mono 16 kHz audio to a Web Worker. Silero VAD finds speech. In auto mode, TinyLID identifies the language before the worker loads the corresponding [speech pack](languages.md). A fixed language skips this step.
+
+TinyASR runs locally in WebAssembly and produces text with word timings. Live captions update as you speak. Files use the full recording context, and an optional [second pass](#second-pass) can refine live results. The browser caches verified model files for [offline use](#offline-use).
+
+The SDK defaults to automatic detection. On a first visit, the demo uses the browser language when supported. Clear **Browser language** to try automatic detection.
+
 ## Recording
 
 Create a `Speech` instance for a microphone or an existing `MediaStream`. Reuse it for successive recordings or files.
@@ -61,7 +69,7 @@ Read `speech.state` to track the session. Await `start()` before calling `stop()
 
 ## Languages
 
-The [catalog](../src/catalog.ts) maps 94 language codes, including dialects and writing variants, to 37 speech packs. Import `languages` for the code-to-name mapping. To follow the browser locale, use `languageForLocale(navigator.language) ?? 'auto'`.
+The [language and model size table](languages.md) maps 94 language codes, including dialects and writing variants, to 37 speech packs. Import `languages` for the code-to-name mapping. To follow the browser locale, use `languageForLocale(navigator.language) ?? 'auto'`.
 
 In live auto mode, TinyLID checks the first three seconds of audio. If confidence is low, it checks again at five and ten seconds. At ten seconds or on stop, it uses the best available prediction. Silence alone does not select a language. The browser locale can break a close tie. Once selected, the language stays fixed for that recording.
 
@@ -79,7 +87,7 @@ const detection = await Speech.detectLanguage(file, {
 if (detection) console.log(detection.language, detection.confidence, detection.candidates);
 ```
 
-Detection loads only Silero VAD and TinyLID. Silence returns `null`. Omit `language` to consider all supported languages. The same list works for live and file transcription. Each recording uses one language. For scripts sharing a single detector score, the first listed variant wins.
+Detection loads only Silero VAD and TinyLID. On silence, `detectLanguage()` returns `null`. In auto mode, `transcribe()` returns an empty transcript with `language: 'auto'` when no speech is detected. Omit `language` to consider all supported languages. The same list works for live and file transcription. Each recording uses one language. For scripts sharing a single detector score, the first listed variant wins.
 
 `candidates` contains language codes and confidence scores in descending order. Scores can sum to less than one because TinyLID reserves probability for other languages.
 
@@ -214,7 +222,7 @@ Serve this page over HTTPS or localhost. The CDN module includes the worker, aud
 <pre id="text"></pre>
 
 <script type="module">
-  import { Speech } from 'https://cdn.jsdelivr.net/npm/@localruntime/speech@0.1.1/dist/index.js';
+  import { Speech } from 'https://cdn.jsdelivr.net/npm/@localruntime/speech@0.1.2/dist/index.js';
 
   const input = document.querySelector('#audio');
   const output = document.querySelector('#text');
@@ -241,7 +249,7 @@ Serve this page over HTTPS or localhost. The CDN module includes the worker, aud
 <pre id="captions"></pre>
 
 <script type="module">
-  import { Speech } from 'https://cdn.jsdelivr.net/npm/@localruntime/speech@0.1.1/dist/index.js';
+  import { Speech } from 'https://cdn.jsdelivr.net/npm/@localruntime/speech@0.1.2/dist/index.js';
 
   const button = document.querySelector('#record');
   const captions = document.querySelector('#captions');

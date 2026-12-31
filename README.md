@@ -2,7 +2,7 @@
 
 Offline speech recognition for the browser. Stream live captions or transcribe files with custom vocabulary and word-level timestamps.
 
-[Live demo](https://yunikeil.github.io/local-speech/) · [API reference](https://github.com/yunikeil/local-speech/blob/main/docs/api.md) · [HTML examples](https://github.com/yunikeil/local-speech/blob/main/docs/api.md#plain-html)
+[Live demo](https://yunikeil.github.io/local-speech/) · [npm](https://www.npmjs.com/package/@localruntime/speech) · [Languages and sizes](https://github.com/yunikeil/local-speech/blob/main/docs/languages.md) · [API reference](https://github.com/yunikeil/local-speech/blob/main/docs/api.md) · [HTML examples](https://github.com/yunikeil/local-speech/blob/main/docs/api.md#plain-html)
 
 <a href="https://yunikeil.github.io/local-speech/"><img src="https://raw.githubusercontent.com/yunikeil/local-speech/main/docs/demo.gif" width="100%" alt="Try the live demo with language detection, custom vocabulary, a second pass and timestamped captions"></a>
 
@@ -14,7 +14,7 @@ npm install @localruntime/speech
 
 Works with TypeScript and JavaScript. No API keys or runtime npm dependencies.
 
-The browser downloads and caches models from Hugging Face on first use. Audio stays on your device.
+Speech supports **94 language codes across 37 packs**. [Recognition runs locally](https://github.com/yunikeil/local-speech/blob/main/docs/api.md#how-it-works) in a Web Worker. The browser caches models from Hugging Face on first use (38.1 MiB for English, Russian or Ukrainian with automatic detection). Audio stays on your device.
 
 ## Transcribe a file
 
@@ -64,6 +64,6 @@ Open [the demo](http://127.0.0.1:4173/examples/) and click **Try sample** to tes
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/yunikeil/local-speech/blob/main/LICENSE)
 
 Powered by [TinyASR](https://github.com/dkaraush/tinyasr) and [Silero VAD](https://github.com/snakers4/silero-vad).

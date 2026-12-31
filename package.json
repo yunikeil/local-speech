@@ -1,9 +1,13 @@
 {
   "name": "@localruntime/speech",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Offline speech-to-text and real-time speech recognition in the browser. Powered by TinyASR and WebAssembly. Zero runtime dependencies.",
   "type": "module",
   "license": "Apache-2.0",
+  "homepage": "https://yunikeil.github.io/local-speech/",
+  "bugs": {
+    "url": "https://github.com/yunikeil/local-speech/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yunikeil/local-speech.git"
@@ -51,7 +55,8 @@
   ],
   "scripts": {
     "build": "tsc && node scripts/build.mjs",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "docs:languages": "node scripts/languages.mjs",
+    "test": "npm run build && node scripts/languages.mjs --check && node --test tests/*.test.mjs",
     "demo": "node scripts/server.mjs",
     "test:browser": "node tests/browser.mjs",
     "models": "node scripts/models.mjs",
